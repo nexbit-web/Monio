@@ -45,6 +45,27 @@ describe('🎙 голосовые', () => {
 		expect(card).toContain(`✅ <b>−${formatMoney(25000)}</b> · 🍏 Продукты`);
 	});
 
+	it('живая речь: категория по товарам, описание — что купили и где', async () => {
+		await t.say('Я сьогодні був в АТБ, купив капусту, моркву, яблука, витратив 320 гривень.');
+		expect(t.lastTx()).toMatchObject({
+			type: 'EXPENSE',
+			amount: 32000,
+			categoryId: t.cat('Продукты').id,
+			note: 'капусту, моркву, яблука в АТБ'
+		});
+
+		await t.say('В АТБ купіл хліб за 58 гривень.');
+		expect(t.lastTx()).toMatchObject({ amount: 5800, note: 'хліб в АТБ' });
+
+		await t.say('Сьогодні купив каву за 75 гривень.');
+		expect(t.lastTx()).toMatchObject({ categoryId: t.cat('Кафе и рестораны').id, note: 'каву' });
+	});
+
+	it('«отримав 500» — доход, категорию спросим', async () => {
+		await t.say('Отримав 500 гривень.');
+		expect(t.lastTx()).toMatchObject({ type: 'INCOME', amount: 50000, categoryId: null });
+	});
+
 	it('модель получает файл голосового и подсказки — категории и счета человека', async () => {
 		await t.say('Кава 65.');
 		expect(t.asr.heard).toHaveLength(1);

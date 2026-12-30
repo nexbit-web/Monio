@@ -1,23 +1,59 @@
 /**
  * Распознанная фраза → строка, которую бот разберёт как обычное сообщение.
  * Речь длиннее и «грязнее» набранного текста:
- *   «Купил продукты на 250 гривен.»   → «продукты 250 гривен»
- *   «Кофе 65 гривен, 50 копеек.»      → «кофе 65,50»
- *   «Комуналка 2 тисячі.»             → «комуналка 2000»
- * Убираем знаки препинания, слова «купил / витратив» (это и так трата),
- * «на» и «за» перед суммой; копейки и тысячи словами — в число.
+ *   «Купил продукты на 250 гривен.»                    → «продукты 250 гривен»
+ *   «Кофе 65 гривен, 50 копеек.»                       → «кофе 65,50»
+ *   «Ну я был в АТБ, взял молоко и хлеб, вышло 245.»   → «в АТБ, молоко и хлеб, 245»
+ *   «Отримав 500.»                                     → «+500» (доход)
+ * Убираем слова, которые в описании ничего не говорят («я», «ну», «там», «був»,
+ * «купив», «не знаю»), «на» и «за» перед суммой; копейки и тысячи словами — в
+ * число. Запятые из речи оставляем: «капусту, моркву, яблука» — это список.
  */
+import { normalize } from '../finance/categorize.ts';
 
-/** «купил», «витратила», «заплатили»… — это и так трата, в описание не нужно. */
-const SPENT = new Set(
-	[
-		'купил купила купили купив',
-		'потратил потратила потратили',
-		'витратив витратила витратили',
-		'заплатил заплатила заплатили заплатив',
-		'оплатил оплатила оплатили оплатив'
-	].flatMap((group) => group.split(' '))
+const words = (...groups: string[]) => new Set(groups.flatMap((g) => g.split(' ')).map(normalize));
+
+/** «купил», «витратила», «взяв» — это и так трата. */
+const SPENT = words(
+	'купил купила купили купив купувала покупал покупала накупил накупила накупив',
+	'прикупил прикупила прикупив закупился закупилась закупився закупилася',
+	'потратил потратила потратили витратив витратила витратили',
+	'заплатил заплатила заплатили заплатив оплатил оплатила оплатили оплатив',
+	'взял взяла взяли взяв брал брала брав набрал набрала набрав'
 );
+
+/** «отримав 500», «заработал 2000» — доход. */
+const EARNED = words(
+	'получил получила получили отримав отримала отримали',
+	'заработал заработала заработали заробив заробила заробили'
+);
+
+/** Слова, которые в описании траты ничего не говорят. */
+const FILLER = words(
+	// кто и когда
+	'я мы ми мне мені себе собі утром вранці зранку днем днём вдень вечером ввечері увечері',
+	'сейчас зараз щойно',
+	// «был в АТБ», «зайшов на базар», «пришла зарплата»
+	'был была были був була були ходил ходила ходили ходив сходил сходила сходив',
+	'заходил заходила заходив зашел зашёл зашла зайшов зайшла заехал заехала заїхав заїхала',
+	'пришла пришло пришли прийшла прийшло прийшли',
+	'выпил выпила випив випила съел съела зїв зїла поел поела поїв поїла',
+	// кому отдал — скажет «мамі», а сам глагол лишний
+	'отдал отдала отдали віддав віддала віддали скинул скинула скинув переказав переказала',
+	'перевел перевёл перевела',
+	// «вийшло 245», «всього 300», «на суму 300»
+	'вышло вийшло получилось обошлось обійшлось стоило коштувало всего всього итого разом загалом',
+	'сумма сумму сума суму общую загальну',
+	// слова-паразиты и «запиши»
+	'ну вот ось короче коротше кароче типа типу просто значит значить вообще взагалі блин ладно',
+	'ок окей так там тут туда туди сюда сюди здесь запиши запишите додай добавь внеси',
+	// «ещё что-то», «и так далее»
+	'еще ещё ще что-то щось чего-то чогось кое-что дещо всякое всяке всякого разное різне',
+	'разного різного далее далі т.д тд тоже также теж також'
+);
+
+/** «не знаю», «не помню» — целиком. */
+const UNSURE = words('знаю помню пам’ятаю памятаю');
 
 /** «на 250», «за 250» — предлог перед суммой. */
 const BEFORE_AMOUNT = new Set(['на', 'за']);
@@ -27,39 +63,120 @@ const KOPECK = /^(коп|копійк|копійок)/;
 const THOUSAND = /^(тыс|тис)/;
 
 const isInt = (w: string) => /^\d+$/.test(w);
+const isAmount = (w: string) => /^\d+(?:,\d{1,2})?$/.test(w);
 
 /** Кавычки и знаки препинания по краям слова; запятая внутри числа («65,50») остаётся. */
 const bare = (w: string) => w.replace(/^[«"“„(]+/, '').replace(/[»"”).,!?…;:]+$/, '');
 
-export function toEntryText(transcript: string): string {
-	const words = transcript.split(/\s+/).map(bare).filter(Boolean);
-	const out: string[] = [];
+/** «Кофе» → «кофе», «В» → «в», как пишут в чате; «АТБ» не трогаем. */
+const lowerStart = (w: string) =>
+	/^\p{Lu}(\p{Ll}|$)/u.test(w) ? w[0].toLowerCase() + w.slice(1) : w;
 
-	for (let i = 0; i < words.length; i++) {
-		const w = words[i];
-		const lower = w.toLowerCase();
-		const next = (k: number) => words[i + k]?.toLowerCase() ?? '';
+type Word = { text: string; comma: boolean; starts: boolean };
+
+export function toEntryText(transcript: string): string {
+	const raw = transcript.split(/\s+/).filter(Boolean);
+	const all: Word[] = raw
+		.map((w, i) => ({
+			text: bare(w),
+			// запятая, точка, «;» после слова — граница: в описании станет запятой
+			comma: /[,.;:!?…]["»”)]*$/.test(w),
+			// первое слово предложения модель пишет с большой буквы
+			starts: i === 0 || /[.!?…]["»”)]*$/.test(raw[i - 1])
+		}))
+		.filter((w) => w.text);
+
+	const out: Word[] = [];
+	let spent = false;
+	let earned = false;
+	/** слово выбрасываем, а его запятую оставляем предыдущему: «яблука, ще щось, 300» */
+	const drop = (w: Word) => {
+		if (w.comma && out.length) out[out.length - 1].comma = true;
+	};
+
+	for (let i = 0; i < all.length; i++) {
+		const w = all[i];
+		const lower = w.text.toLowerCase();
+		const key = normalize(lower);
+		const next = (k: number) => all[i + k]?.text.toLowerCase() ?? '';
 
 		// «65 гривен 50 копеек» → «65,50»
-		if (isInt(w) && HRYVNIA.test(next(1)) && isInt(next(2)) && KOPECK.test(next(3))) {
-			out.push(`${w},${next(2).padStart(2, '0').slice(0, 2)}`);
+		if (isInt(w.text) && HRYVNIA.test(next(1)) && isInt(next(2)) && KOPECK.test(next(3))) {
+			out.push({ ...all[i + 3], text: `${w.text},${next(2).padStart(2, '0').slice(0, 2)}` });
 			i += 3;
 			continue;
 		}
 		// «2 тисячі» → «2000» (обычно модель сама пишет цифрами, но не всегда)
-		if (isInt(w) && THOUSAND.test(next(1))) {
-			out.push(String(Number(w) * 1000));
+		if (isInt(w.text) && THOUSAND.test(next(1))) {
+			out.push({ ...all[i + 1], text: String(Number(w.text) * 1000) });
 			i += 1;
 			continue;
 		}
-		if (SPENT.has(lower)) continue;
-		if (BEFORE_AMOUNT.has(lower) && /^[+\-−]?\d/.test(words[i + 1] ?? '')) continue;
-		out.push(w);
+		if (SPENT.has(key) || EARNED.has(key) || FILLER.has(key)) {
+			spent ||= SPENT.has(key);
+			earned ||= EARNED.has(key);
+			drop(w);
+			continue;
+		}
+		if (key === 'не' && UNSURE.has(normalize(next(1)))) {
+			drop(all[i + 1]);
+			i += 1;
+			continue;
+		}
+		if (BEFORE_AMOUNT.has(lower) && /^[+\-−]?\d/.test(all[i + 1]?.text ?? '')) continue;
+		out.push({ ...w, text: out.length === 0 || w.starts ? lowerStart(w.text) : w.text });
 	}
 
-	// «Кофе» → «кофе», как пишут в чате; «АТБ» не трогаем
-	if (out[0] && /^\p{Lu}\p{Ll}/u.test(out[0])) out[0] = out[0][0].toLowerCase() + out[0].slice(1);
-	return out.join(' ');
+	// «отримав 500» — доход: знак у суммы (самое крупное число, как в parseEntry)
+	if (earned && !spent) {
+		const amounts = out.filter((w) => isAmount(w.text));
+		const top = amounts.reduce<Word | null>(
+			(a, b) =>
+				!a || parseFloat(b.text.replace(',', '.')) > parseFloat(a.text.replace(',', '.')) ? b : a,
+			null
+		);
+		// «1 250» — знак на первую часть: parseEntry склеит «+1 250» в 1250
+		const prev = top && out[out.indexOf(top) - 1];
+		const head =
+			prev && !prev.comma && /^\d{1,3}$/.test(prev.text) && /^\d{3}$/.test(top.text) ? prev : top;
+		if (head) head.text = `+${head.text}`;
+	}
+
+	return out.map((w, i) => (w.comma && i < out.length - 1 ? `${w.text},` : w.text)).join(' ');
+}
+
+// ── Описание из голосового ───────────────────────────────────────────────
+
+/** Предлоги места: «в АТБ», «на базарі», «у Сільпо». */
+const PLACE_PREP = new Set(['в', 'у', 'во', 'на']);
+
+/** Начала слов-мест: магазины, рынок, аптека, заправка, кафе (после normalize). */
+const PLACES = [
+	'атб сильпо новус novus ашан фора варус метро эпицентр епицентр аврора eva розетк rozetka',
+	'comfy фокстрот икеа jysk макдон kfc окко okko wog socar магазин супермаркет маркет базар',
+	'рынк рынок ринк ринок аптек аптец заправк заправц кафе ресторан кавярн кофейн столов идальн',
+	'пекарн булочн киоск ларьк ларек лавк лавц кондитерск'
+]
+	.flatMap((g) => g.split(' '))
+	.map(normalize);
+
+/**
+ * «в АТБ хліб» → «хліб в АТБ», «на базарі, капусту, моркву» → «капусту, моркву на
+ * базарі»: сначала что купили, потом где. Переносим только понятное место —
+ * магазин или рынок, название большими буквами («ОККО») или слово перед паузой
+ * («на базарі,»): «на день народження торт» остаётся как сказано.
+ */
+export function placeLast(note: string): string {
+	const all = note.split(/\s+/).filter(Boolean);
+	if (all.length < 3 || !PLACE_PREP.has(all[0].toLowerCase())) return note;
+	const [prep, place, ...rest] = all;
+	const name = place.replace(/,$/, '');
+	const known =
+		place.endsWith(',') ||
+		/^[\p{Lu}\d]{2,}$/u.test(name) ||
+		PLACES.some((p) => normalize(name).startsWith(p));
+	if (!known) return note;
+	return `${rest.join(' ').replace(/,$/, '')} ${prep.toLowerCase()} ${name}`;
 }
 
 /** Фраза для описания (правка «📝»): без точки в конце. */

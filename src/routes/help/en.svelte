@@ -173,11 +173,14 @@
 	/>
 	<Callout>
 		<p>
-			You can also use your voice: record «кава шістдесят п'ять» (coffee 65) or «вчора таксі сто
-			вісімдесят» (taxi 180 yesterday) — the bot recognizes the speech and records it just like
-			text. Above the card it shows what it heard: if it got the amount wrong, fix it with the
-			«Змінити» (edit) button. Speech is recognized on our own server (Telegram's tinyasr model),
-			and the recording isn't sent anywhere else. Voice messages up to one minute.
+			You can also use your voice, in your own words: «був в АТБ, купив хліб і молоко, сто двадцять»
+			(was at ATB, bought bread and milk, 120) or «вчора таксі сто вісімдесят» (taxi 180 yesterday).
+			The bot recognizes the speech, finds the amount and category itself, and keeps just the
+			essentials in the description — «хліб і молоко в АТБ». «Отримав п'ять тисяч за проект» (got
+			5000 for a project) is recorded as income. Above the card it shows what it heard: if it got
+			the amount wrong, fix it with the «Змінити» (edit) button. Speech is recognized on our own
+			server (Telegram's tinyasr model), and the recording isn't sent anywhere else. Voice messages
+			up to one minute.
 		</p>
 	</Callout>
 	<Callout>

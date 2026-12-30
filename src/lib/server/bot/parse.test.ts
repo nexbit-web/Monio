@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractAccount, extractSaving, parseEntry } from './parse';
+import { extractAccount, extractSaving, parseEntry, tidyNote } from './parse';
 import { formatMoney, parseAmount } from '../../money';
 import { matchCategory, learnableWord } from '../finance/categorize';
 import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES } from '../finance/defaults';
@@ -140,6 +140,22 @@ describe('matchCategory', () => {
 		expect(learnableWord('чебуреки у метро', expense)).toBe('чебуреки');
 		expect(learnableWord('атб хлеб', expense)).toBeNull();
 		expect(learnableWord('', expense)).toBeNull();
+	});
+});
+
+describe('tidyNote — описание без повисших слов', () => {
+	it.each([
+		['за', ''],
+		['пообідав в', 'пообідав'],
+		['в з друзями', 'з друзями'],
+		['хліб і, молоко', 'хліб, молоко'],
+		['і молоко', 'молоко'],
+		['капусту, моркву, яблука,', 'капусту, моркву, яблука'],
+		['на машину', 'на машину'],
+		['кава з собою', 'кава з собою'],
+		['  хліб   в АТБ ', 'хліб в АТБ']
+	])('«%s» → «%s»', (note, tidy) => {
+		expect(tidyNote(note)).toBe(tidy);
 	});
 });
 

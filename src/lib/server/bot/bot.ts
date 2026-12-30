@@ -24,8 +24,8 @@ import { isWeekKey, weekKeyOf } from '../../week.ts';
 import { T_REPORTS, adviceView, loadMonth, weekView, type ReportUser } from './reports.ts';
 import { formatDayShort, monthName } from './dates.ts';
 import { bestMatch, dropNameWords, learnableWord, matchCategory } from '../finance/categorize.ts';
-import { extractAccount, extractSaving, parseEntry } from './parse.ts';
-import { toEntryText, toNoteText } from '../voice/transcript.ts';
+import { extractAccount, extractSaving, parseEntry, tidyNote } from './parse.ts';
+import { placeLast, toEntryText, toNoteText } from '../voice/transcript.ts';
 import { goalProgressText, saveScreenText } from './advice-text.ts';
 import {
 	POPULAR_COUNTRIES,
@@ -464,8 +464,10 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 			}
 		}
 
-		// «продукти атб» в «Продуктах» → описание «атб»: название категории и так видно рядом
-		const cleanNote = category ? dropNameWords(note, category.name) : note;
+		// «продукти атб» в «Продуктах» → описание «атб»: название категории и так видно рядом;
+		// из голосового — ещё и место в конец: «в АТБ хліб» → «хліб в АТБ»
+		const tidy = tidyNote(category ? dropNameWords(note, category.name) : note);
+		const cleanNote = heard ? placeLast(tidy) : tidy;
 
 		const [tx] = await Promise.all([
 			store.createTx({
@@ -530,7 +532,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 				occurredAt,
 				accountId: from.id,
 				toAccountId: to.id,
-				note: named.note.slice(0, MAX_NOTE) || null,
+				note: tidyNote(named.note).slice(0, MAX_NOTE) || null,
 				ledger: here(ctx)
 			}),
 			me(ctx).pendingCategoryId ? store.setPending(telegramId, null) : null

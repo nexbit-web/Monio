@@ -90,6 +90,33 @@ describe('matchCategory — частые покупки', () => {
 	});
 });
 
+describe('подсказка в другом падеже', () => {
+	it.each([
+		['каву', 'Кафе и рестораны'],
+		['кавою з круасаном', 'Кафе и рестораны'],
+		['чашка кави', 'Кафе и рестораны'],
+		['воду', 'Продукты'],
+		['пять бутылок воды', 'Продукты']
+	])('«%s» → %s', (text, category) => {
+		expect(name(text)).toBe(category);
+	});
+
+	it('только окончание целиком: «кавун» — не кава, «водка» — не вода', () => {
+		expect(name('кавун')).toBe('Продукты');
+		expect(matchCategory('водка', [{ id: 'w', name: 'Вода', keywords: ['вода'] }])).toBeNull();
+	});
+
+	it('выученное «каву» узнаёт и «кава», и «кавою»', () => {
+		const coffee = [{ id: 'c', name: 'Кофе', keywords: ['каву'] }];
+		expect(matchCategory('кава', coffee)?.id).toBe('c');
+		expect(matchCategory('кавою', coffee)?.id).toBe('c');
+	});
+
+	it('несклоняемые «такси», «кафе» не ловят похожие слова', () => {
+		expect(matchCategory('такса', [{ id: 't', name: 'Т', keywords: ['такси'] }])).toBeNull();
+	});
+});
+
 describe('learnableWord', () => {
 	it('первое длинное незнакомое слово', () => {
 		expect(learnableWord('2 чебурека', expense)).toBe('чебурека');

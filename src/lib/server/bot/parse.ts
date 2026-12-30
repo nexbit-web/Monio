@@ -76,6 +76,51 @@ export function parseEntry(text: string): Entry | null {
 	return { amount: pick.amount, sign: pick.sign, note, daysAgo };
 }
 
+// ── Описание: без повисших предлогов и запятых ──────────────────────────
+
+/** Предлоги и союзы: без слова после них они ничего не значат. */
+const PREPS = new Set('в у во на за з с со із зі к до по для від от из про при о об'.split(' '));
+/** Союзы, с которых описание не начинается: «і молоко» → «молоко». */
+const JOINS = new Set('і и й та а або или чи но але'.split(' '));
+
+/**
+ * Приводит описание в порядок после того, как из него убрали сумму, счёт и
+ * название категории: «за інтернет» в «Интернете» → «за» → «»; «в ресторані з
+ * друзями» в «Ресторанах» → «з друзями»; «хліб і, молоко» → «хліб, молоко»;
+ * запятая в конце — долой.
+ */
+export function tidyNote(note: string): string {
+	let words = note
+		.split(/\s+/)
+		.filter(Boolean)
+		.map((w) => ({ text: w.replace(/,+$/, ''), comma: /,$/.test(w) }))
+		.filter((w) => w.text);
+	const is = (set: Set<string>, w?: { text: string }) => !!w && set.has(w.text.toLowerCase());
+	const link = (w?: { text: string }) => is(PREPS, w) || is(JOINS, w);
+
+	for (let changed = true; changed;) {
+		changed = false;
+		const kept: typeof words = [];
+		words.forEach((w, i) => {
+			// предлог или союз перед запятой или в конце, предлог перед другим
+			// предлогом («в з друзями»), союз в начале — повисли
+			const dangling =
+				(link(w) && (w.comma || i === words.length - 1)) ||
+				(is(PREPS, w) && link(words[i + 1])) ||
+				(kept.length === 0 && is(JOINS, w));
+			if (!dangling) {
+				kept.push({ ...w });
+				return;
+			}
+			changed = true;
+			// запятая повисшего слова остаётся за предыдущим: «хліб і, молоко» → «хліб, молоко»
+			if (w.comma && kept.length) kept[kept.length - 1].comma = true;
+		});
+		words = kept;
+	}
+	return words.map((w, i) => (w.comma && i < words.length - 1 ? `${w.text},` : w.text)).join(' ');
+}
+
 // ── Отложить: «нз 1000», «відклав 500» ──────────────────────────────────
 
 /** Слова «отложить» — после normalize(): «відклав» → «видклав». */
