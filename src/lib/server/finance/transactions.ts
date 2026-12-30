@@ -3,6 +3,7 @@ import type { PrismaClient } from '../prisma/client.ts';
 import type { TxSource } from '../prisma/enums.ts';
 import { parseAmount } from '../../money.ts';
 import { fromLocalInput } from '../../date.ts';
+import type { Ledger } from '../../countries.ts';
 
 const id = z.string().max(40);
 const optionalId = id.optional().transform((v) => v || undefined);
@@ -23,13 +24,15 @@ export type SaveResult = { ok: true; id: string } | { ok: false; message: string
 /**
  * Создаёт или обновляет операцию из полей формы.
  * Каждый id из формы перепроверяется на принадлежность пользователю —
- * подставить чужой счёт или категорию нельзя.
+ * подставить чужой счёт или категорию нельзя. Новая запись — в стране ledger
+ * (там, где человек сейчас); правка страну и валюту записи не меняет.
  */
 export async function saveTransaction(
 	db: PrismaClient,
 	userId: string,
 	tz: string,
 	raw: Record<string, unknown>,
+	ledger: Ledger,
 	source: TxSource = 'WEB'
 ): Promise<SaveResult> {
 	const parsed = txFormSchema.safeParse(raw);
@@ -79,7 +82,9 @@ export async function saveTransaction(
 		return count ? { ok: true, id: f.id } : { ok: false, message: 'Операция не найдена' };
 	}
 
-	const created = await db.transaction.create({ data: { ...data, userId, source } });
+	const created = await db.transaction.create({
+		data: { ...data, userId, source, country: ledger.country, currency: ledger.currency }
+	});
 	return { ok: true, id: created.id };
 }
 

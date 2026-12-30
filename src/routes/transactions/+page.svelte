@@ -6,18 +6,20 @@
 	import MonthSwitcher from '$lib/components/month-switcher.svelte';
 	import PageTabs from '$lib/components/page-tabs.svelte';
 	import PageHeader from '$lib/components/page-header.svelte';
+	import CountryChip from '$lib/components/country-chip.svelte';
 	import EmptyState from '$lib/components/empty-state.svelte';
 	import TxTable from '$lib/components/tx-table.svelte';
 	import { useTxDialog } from '$lib/tx-dialog.svelte';
-	import { formatMoney } from '$lib/money';
 	import { currentMonthKey, dayKeyOf } from '$lib/date';
 	import { pill, pillActive, primaryAction } from '$lib/table';
 	import Download from '@lucide/svelte/icons/download';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import ListFilter from '@lucide/svelte/icons/list-filter';
+	import { useMoney } from '$lib/money-context';
 
 	let { data } = $props();
+	const money = useMoney();
 	const dialog = useTxDialog();
 
 	const nowMonth = $derived(currentMonthKey(data.tz));
@@ -45,13 +47,13 @@
 		{
 			href: withParams({ type: 'EXPENSE' }),
 			label: 'Расходы',
-			hint: data.totals.expense ? `−${formatMoney(data.totals.expense)}` : undefined,
+			hint: data.totals.expense ? `−${money(data.totals.expense)}` : undefined,
 			active: f.type === 'EXPENSE'
 		},
 		{
 			href: withParams({ type: 'INCOME' }),
 			label: 'Доходы',
-			hint: data.totals.income ? `+${formatMoney(data.totals.income)}` : undefined,
+			hint: data.totals.income ? `+${money(data.totals.income)}` : undefined,
 			active: f.type === 'INCOME'
 		},
 		{
@@ -96,10 +98,11 @@
 	}
 </script>
 
-<svelte:head><title>Операции · Monio</title></svelte:head>
+<svelte:head><title>Операции · FinTrack</title></svelte:head>
 
 <PageHeader title="Операции" count={data.counts.all}>
 	{#snippet actions()}
+		<CountryChip country={data.country} />
 		<a class={pill} href="/transactions/export?{data.query}" data-sveltekit-reload>
 			<Download size={13} /> CSV
 		</a>

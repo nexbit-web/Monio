@@ -4,6 +4,7 @@ import { isIconKey } from '$lib/icon-keys';
 import { db } from '$lib/server/db';
 import { accountBalances } from '$lib/server/finance/stats';
 import { parseAmount } from '$lib/money';
+import { ledgerOf, type Ledger } from '$lib/countries';
 import type { Actions, PageServerLoad } from './$types';
 
 const schema = z.object({
@@ -32,14 +33,27 @@ function parseBalance(raw: string | undefined): number | null {
 	return value === null ? null : negative ? -value : value;
 }
 
+/**
+ * Начальный остаток счёта — в той стране, где его задали. В другой стране его
+ * можно задать, только если там, откуда он, остаток нулевой: иначе потерялся бы.
+ */
+const sameLedger = (a: { country: string; currency: string }, l: Ledger) =>
+	a.country === l.country && a.currency === l.currency;
+const openingEditable = (
+	a: { country: string; currency: string; openingBalance: number },
+	l: Ledger
+) => sameLedger(a, l) || a.openingBalance === 0;
+
 export const load: PageServerLoad = async ({ locals }) => {
 	const userId = locals.user!.id;
+	const ledger = ledgerOf(locals.user!.country);
 	const [accounts, balances, counts] = await Promise.all([
 		db.account.findMany({
 			where: { userId },
 			orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
 		}),
-		accountBalances(db, userId),
+		accountBalances(db, userId, ledger),
+		// сколько записей на счёте во всех странах — удалить можно только пустой
 		db.transaction.groupBy({ by: ['accountId'], where: { userId }, _count: { _all: true } })
 	]);
 	const countOf = new Map(counts.map((c) => [c.accountId, c._count._all]));
@@ -49,7 +63,10 @@ export const load: PageServerLoad = async ({ locals }) => {
 		name: a.name,
 		icon: a.icon,
 		type: a.type,
-		openingBalance: a.openingBalance,
+		// здесь — только остаток этой страны; остаток другой страны в форме не правится
+		openingBalance: sameLedger(a, ledger) ? a.openingBalance : 0,
+		openingEditable: openingEditable(a, ledger),
+		openingElsewhere: sameLedger(a, ledger) || a.openingBalance === 0 ? null : a.country,
 		isDefault: a.isDefault,
 		archived: a.archived,
 		balance: balances.get(a.id) ?? 0,
@@ -88,6 +105,7 @@ async function makeDefault(userId: string, id: string) {
 export const actions: Actions = {
 	save: async ({ request, locals }) => {
 		const userId = locals.user!.id;
+		const ledger = ledgerOf(locals.user!.country);
 		const parsed = schema.safeParse(Object.fromEntries(await request.formData()));
 		if (!parsed.success)
 			return fail(400, { message: parsed.error.issues[0]?.message ?? 'Проверь поля' });
@@ -97,16 +115,32 @@ export const actions: Actions = {
 		if (openingBalance === null)
 			return fail(400, { message: 'Начальный остаток — число, например 1500 или -200' });
 
-		const data = { name: f.name, icon: f.icon, type: f.type, openingBalance };
+		const here = { country: ledger.country, currency: ledger.currency };
+		const base = { name: f.name, icon: f.icon, type: f.type };
 		let id = f.id;
 		if (id) {
-			const { count } = await db.account.updateMany({ where: { id, userId }, data });
-			if (!count) return fail(404, { message: 'Счёт не найден' });
+			const current = await db.account.findFirst({ where: { id, userId } });
+			if (!current) return fail(404, { message: 'Счёт не найден' });
+			// остаток другой страны не трогаем; нулевой — можно задать здесь
+			const data = openingEditable(current, ledger)
+				? {
+						...base,
+						openingBalance,
+						...(openingBalance !== 0 || sameLedger(current, ledger) ? here : {})
+					}
+				: base;
+			await db.account.update({ where: { id }, data });
 		} else {
 			const last = await db.account.aggregate({ where: { userId }, _max: { sortOrder: true } });
 			id = (
 				await db.account.create({
-					data: { ...data, userId, sortOrder: (last._max.sortOrder ?? -1) + 1 }
+					data: {
+						...base,
+						openingBalance,
+						...here,
+						userId,
+						sortOrder: (last._max.sortOrder ?? -1) + 1
+					}
 				})
 			).id;
 		}

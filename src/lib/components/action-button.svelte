@@ -4,7 +4,7 @@
 	 * Работает и без JS; с JS — показывает тост и обновляет данные страницы.
 	 */
 	import type { Snippet } from 'svelte';
-	import { enhance } from '$app/forms';
+	import { enhance } from '$lib/busy';
 	import toast from '$lib/toast.svelte';
 	import { Button, type ButtonVariant } from '$lib/components/ui/button';
 
@@ -16,6 +16,7 @@
 		confirmText,
 		variant = 'ghost',
 		size = 'sm',
+		ondone,
 		children
 	}: {
 		action: string;
@@ -26,6 +27,8 @@
 		confirmText?: string;
 		variant?: ButtonVariant;
 		size?: 'sm' | 'icon-sm' | 'default';
+		/** после успешного действия — например, обновить окно настроек */
+		ondone?: () => unknown;
 		children: Snippet;
 	} = $props();
 </script>
@@ -42,6 +45,7 @@
 			if (result.type === 'failure') toast.error(String(result.data?.message ?? 'Не получилось'));
 			else if (result.type === 'success' && success) toast.success(success);
 			await update({ reset: false });
+			if (result.type === 'success') await ondone?.();
 		};
 	}}
 >

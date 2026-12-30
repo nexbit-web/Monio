@@ -17,6 +17,7 @@
 	import Users from '@lucide/svelte/icons/users';
 	import Wallet from '@lucide/svelte/icons/wallet';
 	import NavIcon from '$lib/components/nav-icon.svelte';
+	import { Kbd, KbdGroup } from '$lib/components/ui/kbd/index.js';
 	import Section from './section.svelte';
 	import Callout from './ui/callout.svelte';
 	import Chat from './ui/chat.svelte';
@@ -172,13 +173,22 @@
 	/>
 	<Callout>
 		<p>
+			You can also use your voice: record «кава шістдесят п'ять» (coffee 65) or «вчора таксі сто
+			вісімдесят» (taxi 180 yesterday) — the bot recognizes the speech and records it just like
+			text. Above the card it shows what it heard: if it got the amount wrong, fix it with the
+			«Змінити» (edit) button. Speech is recognized on our own server (Telegram's tinyasr model),
+			and the recording isn't sent anywhere else. Voice messages up to one minute.
+		</p>
+	</Callout>
+	<Callout>
+		<p>
 			Want to pick the category first? Press <span class="key">− Витрата</span> (expense) or
 			<span class="key">+ Дохід</span> (income), choose it, then send the amount. The bot waits 15 minutes.
 		</p>
 	</Callout>
 	<p class="muted">
 		The category name is left out of the comment: «продукты атб» → comment "атб". There's no need to
-		write "грн" (UAH). The bot doesn't record voice messages or photos — text only.
+		write "грн" (UAH).
 	</p>
 </Section>
 
@@ -268,6 +278,11 @@
 				cmd: '/save',
 				key: '🐷 Відкласти',
 				text: 'How much of the $100 you saved this month; to save — «нз 1000» or «відклав 1000»'
+			},
+			{
+				cmd: '/country',
+				key: '🌍 Країна',
+				text: 'The country you are in: records and reports are only its own, in its currency; switch — «країна Польща»'
 			},
 			{
 				cmd: '/advice',
@@ -404,13 +419,16 @@
 >
 	<Figure>
 		<SiteArt
-			label="The Monio window: sections column, the month's figures, spending by category and pace"
+			label="The FinTrack window: sidebar, the month's figures, spending by category and pace"
 		/>
 	</Figure>
 	<p>
-		The sections are in the column on the left (on a phone, in the bar at the bottom). The «+»
-		button at the top of the column adds a transaction from any section. Click a category, a table
-		cell or an account to see its transactions. The website interface is in Russian.
+		The sections are in the sidebar on the left (on a phone, in the bar at the bottom). At the top
+		of the sidebar are the country you keep records in (click it to switch) and «Новая операция»
+		(new transaction), which works from any section. The icon next to the logo, or <KbdGroup
+			><Kbd>Ctrl</Kbd><span>+</span><Kbd>B</Kbd></KbdGroup
+		>, collapses the sidebar into a narrow column of icons. Click a category, a table cell or an
+		account to see its transactions. The website interface is in Russian.
 	</p>
 	<div class="doc-table">
 		<table>
@@ -492,7 +510,36 @@
 	</p>
 </Section>
 
-<Section lang="en" id="accounts" lead="Monio works out how much money is on each account.">
+<Section
+	lang="en"
+	id="countries"
+	lead="Records are kept per country: pick a country and the website and the bot show only its records, in its currency."
+>
+	<Steps>
+		<Step title="Arrived in another country">
+			<p>
+				Send the bot <Copy text="країна Польща" /> (or tap «🌍 Країна» in «Команди»), or pick the country
+				in <a href="/settings#country">Настройки</a>. The time zone switches to the local one by
+				itself.
+			</p>
+		</Step>
+		<Step title="Record as usual">
+			<p>
+				<Copy text="250 продукты" /> means 250 złoty in Poland. Totals, accounts, the Coach and the $100
+				goal are Polish only too, in złoty.
+			</p>
+		</Step>
+		<Step title="Back home — switch back">
+			<p><Copy text="країна Україна" /> — and everything is in hryvnias again.</p>
+		</Step>
+	</Steps>
+	<Callout>
+		Other countries' records don't disappear and aren't converted. To compare where you earned and
+		spent more, see <a href="/reports#countries">Аналитика</a> → «По странам».
+	</Callout>
+</Section>
+
+<Section lang="en" id="accounts" lead="FinTrack works out how much money is on each account.">
 	<Figure caption="How an account balance is calculated">
 		<Formula terms={['Opening balance', 'Income', 'Expenses', 'Transfers', 'Balance']} />
 	</Figure>
@@ -540,7 +587,7 @@
 			{
 				icon: Lock,
 				title: 'Your own account',
-				text: 'Each person sees only their own transactions, accounts and categories. Someone else gets a separate account, created by the Monio owner.'
+				text: 'Each person sees only their own transactions, accounts and categories. Someone else gets a separate account, created by the FinTrack owner.'
 			},
 			{
 				icon: ShieldCheck,
@@ -617,21 +664,20 @@
 		</Faq>
 		<Faq q="How do I export transactions to Excel?">
 			<p>
-				All transactions — <a href="/settings">Настройки → Данные</a> (Settings → Data). Only the
-				filtered ones — the «CSV» button in <a href="/transactions">Операции</a>. The file opens in
-				Excel and Google Sheets.
+				All transactions — <a href="/settings#data">Настройки → Данные</a> (Settings → Data). Only
+				the filtered ones — the «CSV» button in <a href="/transactions">Операции</a>. The file opens
+				in Excel and Google Sheets.
 			</p>
 		</Faq>
 		<Faq q="An expense landed on the wrong day">
 			<p>
-				Check your time zone: <a href="/settings">Настройки → Профиль</a> (Settings → Profile). Monio
-				uses it to decide where a day and a month end.
+				Check your time zone: <a href="/settings#region">Настройки → Страна и время</a> (Settings → Country
+				and time). FinTrack uses it to decide where a day and a month end.
 			</p>
 		</Faq>
 		<Faq q="How do I turn on dark mode?">
 			<p>
-				<a href="/settings">Настройки</a> → «Режим» (mode): light, dark or follow the system. The side
-				column colour is there too.
+				<a href="/settings#appearance">Настройки</a> → «Режим» (mode): light, dark or follow the system.
 			</p>
 		</Faq>
 		<Faq q="The bot doesn't answer">

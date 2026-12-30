@@ -1,6 +1,6 @@
 <script lang="ts">
 	import FinIcon from './fin-icon.svelte';
-	import { enhance } from '$app/forms';
+	import { enhance } from '$lib/busy';
 	import { goto, invalidateAll } from '$app/navigation';
 	import toast from '$lib/toast.svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
@@ -10,6 +10,8 @@
 	import NativeSelect from '$lib/components/native-select.svelte';
 	import { useTxDialog, type TxType } from '$lib/tx-dialog.svelte';
 	import { cn } from '$lib/utils';
+	import { useCurrency } from '$lib/money-context';
+	import { currencySymbol } from '$lib/countries';
 
 	type Ref = { id: string; name: string; icon: string };
 
@@ -22,6 +24,8 @@
 	} = $props();
 
 	const dialog = useTxDialog();
+	// запись — в валюте страны, где сейчас ведётся учёт
+	const currency = useCurrency();
 
 	let saving = $state(false);
 	let error = $state('');
@@ -118,7 +122,7 @@
 			</div>
 
 			<div class="grid gap-2">
-				<Label for="tx-amount">Сумма, ₴</Label>
+				<Label for="tx-amount">Сумма, {currencySymbol(currency())}</Label>
 				<Input
 					id="tx-amount"
 					name="amount"
@@ -151,7 +155,7 @@
 									class="peer sr-only"
 								/>
 								<span
-									class="inline-flex items-center gap-1.5 rounded-full border border-border py-1 pr-2.5 pl-2 text-xs text-muted-foreground transition-colors peer-checked:border-transparent peer-checked:bg-violet/15 peer-checked:font-medium peer-checked:text-violet peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50 hover:text-foreground"
+									class="inline-flex items-center gap-1.5 rounded-full border border-border py-1 pr-2.5 pl-2 text-xs text-muted-foreground transition-colors peer-checked:border-transparent peer-checked:bg-primary/15 peer-checked:font-medium peer-checked:text-primary peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50 hover:text-foreground"
 								>
 									<FinIcon icon={c.icon} size={16} tile={false} />{c.name}
 								</span>
@@ -210,9 +214,7 @@
 			{/if}
 
 			<div class="flex flex-wrap items-center gap-2 pt-1">
-				<Button type="submit" disabled={saving} class="min-w-28">
-					{saving ? 'Сохраняем…' : 'Сохранить'}
-				</Button>
+				<Button type="submit" disabled={saving} class="min-w-28">Сохранить</Button>
 				{#if !dialog.id}
 					<Button type="submit" variant="outline" disabled={saving} data-again="true">
 						Сохранить и ещё

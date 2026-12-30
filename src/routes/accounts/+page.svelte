@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '$lib/busy';
 	import toast from '$lib/toast.svelte';
 	import * as Card from '$lib/components/ui/card';
 	import * as Dialog from '$lib/components/ui/dialog';
@@ -13,9 +13,8 @@
 	import FinIcon from '$lib/components/fin-icon.svelte';
 	import IconPicker from '$lib/components/icon-picker.svelte';
 	import { ACCOUNT_ICONS } from '$lib/icon-keys';
-	import Mascot from '$lib/components/mascot.svelte';
 	import { useTxDialog } from '$lib/tx-dialog.svelte';
-	import { formatMoney, toInputAmount } from '$lib/money';
+	import { toInputAmount } from '$lib/money';
 	import { cn } from '$lib/utils';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
@@ -24,8 +23,11 @@
 	import Archive from '@lucide/svelte/icons/archive';
 	import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import { useMoney } from '$lib/money-context';
+	import { countryName, currencySymbol, flag } from '$lib/countries';
 
 	let { data } = $props();
+	const money = useMoney();
 	const txDialog = useTxDialog();
 
 	type Acc = (typeof data.accounts)[number];
@@ -49,7 +51,9 @@
 		icon: 'card',
 		type: 'CARD',
 		openingBalance: '',
-		isDefault: false
+		isDefault: false,
+		/** начальный остаток задан в другой стране — здесь его не правим */
+		openingElsewhere: null as string | null
 	});
 
 	function edit(a?: Acc) {
@@ -62,15 +66,24 @@
 					openingBalance: a.openingBalance
 						? `${a.openingBalance < 0 ? '-' : ''}${toInputAmount(Math.abs(a.openingBalance))}`
 						: '',
-					isDefault: a.isDefault
+					isDefault: a.isDefault,
+					openingElsewhere: a.openingElsewhere
 				}
-			: { id: '', name: '', icon: 'card', type: 'CARD', openingBalance: '', isDefault: false };
+			: {
+					id: '',
+					name: '',
+					icon: 'card',
+					type: 'CARD',
+					openingBalance: '',
+					isDefault: false,
+					openingElsewhere: null
+				};
 		error = '';
 		open = true;
 	}
 </script>
 
-<svelte:head><title>Счета · Monio</title></svelte:head>
+<svelte:head><title>Счета · FinTrack</title></svelte:head>
 
 <PageHeader title="Счета" count={active.length} subtitle="Карты, наличные и накопления">
 	{#snippet actions()}
@@ -93,11 +106,10 @@
 	<div
 		class="flex flex-wrap items-center gap-4 rounded-[12px] bg-[linear-gradient(#1d1d20_24%,#0b0b0c)] px-5 py-5 text-white"
 	>
-		<Mascot size={56} />
 		<div>
 			<p class="eyebrow text-white/60">Всего на активных счетах</p>
 			<p class="mt-1 font-display text-4xl font-semibold tracking-[-0.04em] tabular">
-				{formatMoney(data.total)}
+				{money(data.total)}
 			</p>
 		</div>
 	</div>
@@ -122,7 +134,7 @@
 							a.balance < 0 && 'text-destructive'
 						)}
 					>
-						{formatMoney(a.balance)}
+						{money(a.balance)}
 					</p>
 					<div class="-mx-1 flex items-center gap-0.5">
 						<Button variant="ghost" size="sm" href="/transactions?m=all&acc={a.id}">
@@ -174,7 +186,7 @@
 						<div class="flex items-center gap-3 px-2 py-2 opacity-70">
 							<FinIcon icon={a.icon} size={24} />
 							<span class="flex-1 text-sm">{a.name}</span>
-							<span class="text-sm tabular">{formatMoney(a.balance)}</span>
+							<span class="text-sm tabular">{money(a.balance)}</span>
 							<ActionButton
 								action="?/restore"
 								id={a.id}
@@ -260,14 +272,21 @@
 					</NativeSelect>
 				</div>
 				<div class="grid gap-2">
-					<Label for="acc-opening">Начальный остаток, ₴</Label>
+					<Label for="acc-opening">Начальный остаток, {currencySymbol(data.currency)}</Label>
 					<Input
 						id="acc-opening"
 						name="openingBalance"
 						bind:value={form.openingBalance}
 						inputmode="decimal"
 						placeholder="0"
+						disabled={!!form.openingElsewhere}
 					/>
+					{#if form.openingElsewhere}
+						<p class="text-xs text-muted-foreground">
+							Начальный остаток этого счёта задан в стране {flag(form.openingElsewhere)}
+							{countryName(form.openingElsewhere)} — меняй его, когда будешь там.
+						</p>
+					{/if}
 				</div>
 			</div>
 
@@ -283,7 +302,7 @@
 
 			{#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
 
-			<Button type="submit" disabled={saving}>{saving ? 'Сохраняем…' : 'Сохранить'}</Button>
+			<Button type="submit" disabled={saving}>Сохранить</Button>
 		</form>
 	</Dialog.Content>
 </Dialog.Root>

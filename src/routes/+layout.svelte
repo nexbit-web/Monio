@@ -4,23 +4,53 @@
 	import { ModeWatcher } from 'mode-watcher';
 	import { navigating, page } from '$app/state';
 	import Toaster from '$lib/components/toaster/toaster.svelte';
-	import AppRail from '$lib/components/app-rail.svelte';
+	import AppSidebar from '$lib/components/app-sidebar.svelte';
+	import BottomNav from '$lib/components/bottom-nav.svelte';
 	import NavProgress from '$lib/components/nav-progress.svelte';
 	import TxDialog from '$lib/components/tx-dialog.svelte';
+	import SettingsDialog from '$lib/components/settings-dialog.svelte';
 	import { provideTxDialog } from '$lib/tx-dialog.svelte';
-	import { accentCookie, accentCss, provideAccent } from '$lib/accent';
+	import { provideSettingsDialog } from '$lib/settings-dialog.svelte';
+	import { sectionFromHash } from '$lib/settings';
+	import { provideCurrency } from '$lib/money-context';
 	import Plus from '@lucide/svelte/icons/plus';
 
 	let { children, data } = $props();
+
+	// суммы везде — в валюте страны, где сейчас ведётся учёт
+	provideCurrency(() => data.currency);
 
 	const txDialog = provideTxDialog(() => ({
 		tz: data.tz,
 		defaultAccountId: (data.accounts.find((a) => a.isDefault) ?? data.accounts[0])?.id
 	}));
 
+	const settings = provideSettingsDialog();
+
+	/** Ссылки «/settings#telegram» по всему сайту открывают окно настроек, а не
+	 *  страницу. Ловим клик раньше роутера SvelteKit — он пропустит отменённый. */
+	function openSettingsLink(event: MouseEvent) {
+		if (!data.user || event.defaultPrevented || event.button !== 0) return;
+		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+		if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== '_self')) return;
+		const url = new URL(link.href);
+		if (url.origin !== location.origin || url.pathname !== '/settings') return;
+		event.preventDefault();
+		settings.show(sectionFromHash(url.hash));
+	}
+
+	/** Ctrl/⌘ + запятая — настройки, как в Claude и редакторах. */
+	function settingsShortcut(event: KeyboardEvent) {
+		if (!data.user || event.key !== ',' || !(event.metaKey || event.ctrlKey) || event.altKey)
+			return;
+		event.preventDefault();
+		settings.show();
+	}
+
 	/** Страницы-формы — по центру, 1010 px. Остальные (списки, карточки, графики) —
 	 *  на всю ширину панели, с узкими отступами, как таблицы в ClickUp. */
-	const CENTERED = ['/settings', '/help', '/advisor'];
+	const CENTERED = ['/help', '/advisor'];
 	/** Страницы с карточками — на чёрной подложке в тёмной теме, чтобы карточки
 	 *  #111 читались контрастно. */
 	const CANVAS = ['/', '/reports', '/accounts'];
@@ -29,50 +59,32 @@
 	const shownPath = $derived(navigating.to?.url.pathname ?? page.url.pathname);
 	const centered = $derived(CENTERED.some((p) => shownPath === p || shownPath.startsWith(`${p}/`)));
 	const canvas = $derived(CANVAS.includes(shownPath));
-
-	// Цвет темы: из cookie (сервер), а после выбора в настройках — сразу тут,
-	// без перезагрузки.
-	let picked = $state<string | null>(null);
-	const accent = $derived(picked ?? data.accent);
-	const accentStyle = $derived(`<style>${accentCss(accent)}</style>`);
-
-	provideAccent({
-		get current() {
-			return accent;
-		},
-		set(id) {
-			picked = id;
-			if (data.user) {
-				document.cookie = `${accentCookie(data.user.id)}=${id}; path=/; max-age=31536000; samesite=lax`;
-			}
-		}
-	});
 </script>
 
 <svelte:head>
-	<link rel="icon" href={favicon} />
-	<!-- Переменные цвета темы. Содержимое — только из фиксированного списка
-	     ACCENTS, ввод пользователя сюда не попадает. -->
-	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-	{@html accentStyle}
+	<!-- Монета, как в сайдбаре: SVG сам выбирает тёмную или светлую под тему
+	     браузера; .ico — для Safari, который SVG-иконки не понимает. -->
+	<link rel="icon" href="/favicon.ico" sizes="32x32" />
+	<link rel="icon" href={favicon} type="image/svg+xml" />
+	<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 </svelte:head>
+
+<svelte:window onclickcapture={openSettingsLink} onkeydown={settingsShortcut} />
 
 <ModeWatcher defaultMode="system" />
 <NavProgress />
 
 {#if data.user}
-	<!-- Оболочка как в ClickUp: серое полотно, на нём колонка разделов и белая
-	     рабочая панель. Шапки нет — 6 px от краёв окна и между колонкой и панелью. -->
-	<div class="flex h-svh gap-1.5 bg-shell p-1.5 max-md:pb-19">
-		<div class="hidden md:block"><AppRail /></div>
+	<!-- Оболочка как у ElevenLabs: слева белый сайдбар с линией по краю, справа
+	     рабочая панель. Шапки нет. -->
+	<div class="flex h-svh bg-panel max-md:pb-19">
+		<AppSidebar collapsed={data.sidebarCollapsed} country={data.country} />
 
-		<div
-			class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-border bg-panel"
-		>
+		<div class="flex min-w-0 flex-1 flex-col overflow-hidden">
 			<main
-				class="min-h-0 flex-1 overflow-auto {centered
-					? 'p-4 md:p-6'
-					: 'pt-2 pr-2 pb-2 pl-3'} {canvas ? 'bg-canvas' : ''}"
+				class="min-h-0 flex-1 overflow-auto {centered ? 'p-4 md:p-6' : 'px-4 py-3.5'} {canvas
+					? 'bg-canvas'
+					: ''}"
 			>
 				<div class="w-full {centered ? 'mx-auto max-w-252.5' : ''}">
 					{@render children()}
@@ -82,7 +94,7 @@
 	</div>
 
 	<!-- телефон: навигация снизу и кнопка быстрого добавления -->
-	<div class="md:hidden"><AppRail variant="bottom" /></div>
+	<div class="md:hidden"><BottomNav /></div>
 	<button
 		class="fixed right-4 bottom-22 z-40 grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg md:hidden"
 		aria-label="Добавить операцию"
@@ -92,9 +104,10 @@
 	</button>
 
 	<TxDialog categories={data.categories} accounts={data.accounts} />
-	<!-- Тосты — в левом нижнем углу рабочей панели (колонка 52 px + отступы). -->
-	<Toaster class="bottom-21 left-3 md:bottom-4.5 md:left-19" />
+	<SettingsDialog />
 {:else}
 	{@render children()}
-	<Toaster class="bottom-4 left-4" />
 {/if}
+
+<!-- Тосты — сверху посередине окна. -->
+<Toaster class="top-3" />

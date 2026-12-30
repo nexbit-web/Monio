@@ -10,7 +10,7 @@
  */
 import type { Transformer } from 'grammy';
 import type { Update, UserFromGetMe } from 'grammy/types';
-import { createBot } from '../bot.ts';
+import { createBot, type VoiceOptions } from '../bot.ts';
 import { DIM_EMOJI } from '../ui.ts';
 import { memoryStore } from './memory-store.ts';
 
@@ -19,7 +19,7 @@ export const TG_ID = 4242;
 export const BOT_INFO = {
 	id: 1,
 	is_bot: true,
-	first_name: 'Monio',
+	first_name: 'FinTrack',
 	username: 'Monio1_bot',
 	can_join_groups: false,
 	can_read_all_group_messages: false,
@@ -135,6 +135,8 @@ export function fakeTelegram() {
 		if (method === 'sendMessage') result = message(++messageId);
 		if (method === 'editMessageText' || method === 'editMessageReplyMarkup')
 			result = message(Number(p.message_id ?? 0));
+		if (method === 'getFile')
+			result = { file_id: p.file_id, file_unique_id: 'u', file_path: `voice/${p.file_id}.oga` };
 		return { ok: true, result } as never;
 	};
 
@@ -243,16 +245,58 @@ export function stickerUpdate({ from = TG_ID } = {}): Update {
 	} as Update;
 }
 
+/** Голосовое сообщение: duration — секунды, file_id — что «скачает» поддельный download. */
+export function voiceUpdate({ from = TG_ID, duration = 3, fileId = 'voice1' } = {}): Update {
+	return {
+		update_id: ++updateId,
+		message: {
+			message_id: ++updateId,
+			date: nowSec(),
+			chat: privateChat(from),
+			from: person(from),
+			voice: { file_id: fileId, file_unique_id: `u-${fileId}`, duration, mime_type: 'audio/ogg' }
+		}
+	} as Update;
+}
+
+/**
+ * Поддельное распознавание: `said` — что «услышать» в следующем голосовом
+ * (строка или ошибка). Запоминает, что ему дали: байты файла и подсказки.
+ */
+export function fakeVoice() {
+	const heard: { file: string; hints: string[] }[] = [];
+	let next: string | Error = '';
+	const options: VoiceOptions = {
+		download: async (filePath) => new TextEncoder().encode(filePath),
+		transcribe: async (ogg, hints) => {
+			heard.push({ file: new TextDecoder().decode(ogg), hints });
+			if (next instanceof Error) throw next;
+			return next;
+		}
+	};
+	return {
+		options,
+		heard,
+		said(text: string | Error) {
+			next = text;
+		}
+	};
+}
+
 /**
  * Бот с привязанным пользователем (стартовые категории и счета: Карта —
- * основной, Наличные) и поддельным Telegram.
+ * основной, Наличные), поддельным Telegram и поддельным распознаванием голоса.
  */
-export function setup({ linked = true } = {}) {
+export function setup({ linked = true, voice = true } = {}) {
 	const mem = memoryStore();
 	const userId = mem.addUser();
 	if (linked) mem.linkTelegram(userId, BigInt(TG_ID));
 
-	const bot = createBot('123:TEST', mem.store, { botInfo: BOT_INFO });
+	const asr = fakeVoice();
+	const bot = createBot('123:TEST', mem.store, {
+		botInfo: BOT_INFO,
+		...(voice && { voice: asr.options })
+	});
 	const tg = fakeTelegram();
 	bot.api.config.use(tg.transformer);
 
@@ -265,6 +309,12 @@ export function setup({ linked = true } = {}) {
 			bot.handleUpdate(textUpdate(text, opts)),
 		tap: (data: string, opts?: Parameters<typeof tapUpdate>[1]) =>
 			bot.handleUpdate(tapUpdate(data, opts)),
+		asr,
+		/** голосовое, в котором «сказано» said */
+		say: (said: string | Error, opts?: Parameters<typeof voiceUpdate>[0]) => {
+			asr.said(said);
+			return bot.handleUpdate(voiceUpdate(opts));
+		},
 		cat: (name: string, kind?: 'EXPENSE' | 'INCOME') => mem.category(userId, name, kind),
 		acc: (name: string) => mem.account(userId, name),
 		/** последняя записанная операция */

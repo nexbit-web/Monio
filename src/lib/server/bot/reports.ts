@@ -23,9 +23,17 @@ import { adviceText, monthAdviceBlock, monthReportTitle, weekText } from './advi
 import { monthName, weekShort } from './dates.ts';
 import { monthText } from './render.ts';
 import type { BotStore, Recipient } from './store.ts';
+import { ledgerOf, type Ledger } from '../../countries.ts';
 import { btn, inline } from './ui.ts';
 
-export type ReportUser = { id: string; tz: string; goalUsd: number; weeklyReport: boolean };
+/** ledger — страна, где сейчас ведётся учёт: отчёты только о ней, в её валюте. */
+export type ReportUser = {
+	id: string;
+	tz: string;
+	goalUsd: number;
+	weeklyReport: boolean;
+	ledger: Ledger;
+};
 
 export type View = { text: string; markup: InlineKeyboardMarkup };
 
@@ -53,8 +61,8 @@ export async function weekView(
 	withAdvice = key === weekKeyOf(now, user.tz)
 ): Promise<View> {
 	const [txs, first, advice] = await Promise.all([
-		store.between(user.id, weekWindow(key, user.tz)),
-		store.firstTxAt(user.id),
+		store.between(user.id, weekWindow(key, user.tz), user.ledger),
+		store.firstTxAt(user.id, user.ledger),
 		withAdvice ? loadAdvice(store, user, now) : null
 	]);
 	const summary = summarizeWeek(txs, key, user.tz, now, first);
@@ -62,7 +70,7 @@ export async function weekView(
 	const prev = addDaysToKey(key, -7);
 	const next = addDaysToKey(key, 7);
 	return {
-		text: weekText(summary, advice),
+		text: weekText(summary, advice, user.ledger.currency),
 		markup: inline([
 			[
 				btn(`‹ ${weekShort(prev)}`, `w:${prev}`),
@@ -99,6 +107,7 @@ export async function loadMonth(
 	userId: string,
 	tz: string,
 	key: string,
+	ledger: Ledger,
 	now = new Date()
 ) {
 	const currentKey = monthKeyOf(now, tz);
@@ -121,9 +130,9 @@ export async function loadMonth(
 		: prevFull;
 
 	const [totals, prev, byCategory, categories] = await Promise.all([
-		store.totals(userId, range),
-		store.totals(userId, prevRange),
-		store.spentByCategory(userId, range),
+		store.totals(userId, range, ledger),
+		store.totals(userId, prevRange, ledger),
+		store.spentByCategory(userId, range, ledger),
 		store.categories(userId, true)
 	]);
 	return {
@@ -133,7 +142,8 @@ export async function loadMonth(
 		totals,
 		prevExpense: prev.expense,
 		byCategory,
-		categories
+		categories,
+		currency: ledger.currency
 	};
 }
 
@@ -216,7 +226,8 @@ export async function sendDueReports(
 			id: r.userId,
 			tz: r.tz,
 			goalUsd: r.goalUsd,
-			weeklyReport: r.weeklyReport
+			weeklyReport: r.weeklyReport,
+			ledger: ledgerOf(r.country)
 		};
 
 		const week = r.weeklyReport ? dueWeek(now, r.tz) : null;
@@ -225,10 +236,11 @@ export async function sendDueReports(
 				'weekly',
 				await sendOnce(store, api, r, 'weekly', week, async () => {
 					// человек давно ничего не записывает — не надоедаем пустыми отчётами
-					const recent = await store.between(r.userId, {
-						start: new Date(now.getTime() - 28 * 86_400_000),
-						end: now
-					});
+					const recent = await store.between(
+						r.userId,
+						{ start: new Date(now.getTime() - 28 * 86_400_000), end: now },
+						user.ledger
+					);
 					if (recent.length === 0) return null;
 					return weekView(store, user, week, now, true);
 				})
@@ -239,7 +251,7 @@ export async function sendDueReports(
 			count(
 				'monthly',
 				await sendOnce(store, api, r, 'monthly', month, async () => {
-					const data = await loadMonth(store, r.userId, r.tz, month, now);
+					const data = await loadMonth(store, r.userId, r.tz, month, user.ledger, now);
 					if (!data.totals.income && !data.totals.expense) return null;
 					const advice: Advice = await loadAdvice(store, user, now);
 					const body = monthText(data).replace(/^📅 <b>.*?<\/b>\n/, '');

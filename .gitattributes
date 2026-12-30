@@ -1,0 +1,5 @@
+# Модель распознавания речи (models/tinyasr) — бинарные файлы: без правки переносов строк и диффов
+*.wasm binary
+*.tzf binary
+*.onnx binary
+*.bin binary

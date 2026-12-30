@@ -26,7 +26,12 @@ if (!databaseUrl) {
 }
 
 const db = createDb(databaseUrl);
-const bot = createBot(token, prismaStore(db));
+const bot = createBot(token, prismaStore(db), {
+	voice: {
+		transcribe: async (ogg, hints) =>
+			(await import('../src/lib/server/voice/index.ts')).recognizeVoice(ogg, hints)
+	}
+});
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

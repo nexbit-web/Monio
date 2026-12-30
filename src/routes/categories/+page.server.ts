@@ -6,6 +6,7 @@ import { normalize } from '$lib/server/finance/categorize';
 import { totalsByCategory } from '$lib/server/finance/stats';
 import { Prisma } from '$lib/server/prisma/client';
 import { currentMonthKey, monthRange } from '$lib/date';
+import { ledgerOf } from '$lib/countries';
 import type { Actions, PageServerLoad } from './$types';
 
 const schema = z.object({
@@ -49,7 +50,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			where: { userId: user.id },
 			_count: { _all: true }
 		}),
-		totalsByCategory(db, user.id, range, kind),
+		totalsByCategory(db, user.id, range, kind, ledgerOf(user.country)),
 		// для подписей на вкладках «Расходы / Доходы»
 		db.category.groupBy({
 			by: ['kind'],

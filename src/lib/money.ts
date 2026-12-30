@@ -1,6 +1,9 @@
-/** Деньги храним в копейках (целое число), показываем в гривнах. */
-
-export const CURRENCY_SIGN = '₴';
+/**
+ * Деньги храним в сотых долях валюты (целое число: копейки, центы, гроши) —
+ * в любой валюте одинаково. Какая валюта — знает запись (countries.ts);
+ * показываем со значком этой валюты: «250 ₴», «50 €», «1 500 ¥».
+ */
+import { currencyDigits, currencySymbol } from './countries.ts';
 
 const whole = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
 const cents = new Intl.NumberFormat('ru-RU', {
@@ -8,21 +11,33 @@ const cents = new Intl.NumberFormat('ru-RU', {
 	maximumFractionDigits: 2
 });
 
-/** Максимум одной операции — чуть меньше предела Int в Postgres. */
+/**
+ * Максимум одной операции — чуть меньше предела Int в Postgres: 20 млн в
+ * валюте записи (для донга или рупии — это немного, но одна запись столько редко).
+ */
 export const MAX_AMOUNT = 2_000_000_000;
 
 /**
- * 125050 → «1 250,50 ₴», 25000 → «250 ₴».
- * sign: показывать «+» у положительных (минус показывается всегда).
+ * 125050 → «1 250,50 ₴», 25000 → «250 ₴»; code — валюта: «50 €», «1 500 ¥».
+ * sign: показывать «+» у положительных (минус показывается всегда);
+ * symbol: false — без значка валюты (в таблицах, где он в заголовке).
  */
 export function formatMoney(
 	kop: number,
-	{ sign = false, currency = true }: { sign?: boolean; currency?: boolean } = {}
+	{
+		sign = false,
+		symbol = true,
+		code = 'UAH'
+	}: { sign?: boolean; symbol?: boolean; code?: string } = {}
 ): string {
 	const abs = Math.abs(kop);
-	const body = abs % 100 === 0 ? whole.format(abs / 100) : cents.format(abs / 100);
+	// у иены, воны, донга копеек нет — только целые
+	const body =
+		currencyDigits(code) === 0 || abs % 100 === 0
+			? whole.format(Math.round(abs / 100))
+			: cents.format(abs / 100);
 	const prefix = kop < 0 ? '−' : sign && kop > 0 ? '+' : '';
-	return `${prefix}${body}${currency ? ` ${CURRENCY_SIGN}` : ''}`;
+	return `${prefix}${body}${symbol ? ` ${currencySymbol(code)}` : ''}`;
 }
 
 /** Подписи осей: полностью до 10 000, дальше «12 тыс», «1,2 млн». */
@@ -50,7 +65,8 @@ export function parseAmount(input: string): number | null {
 		.trim()
 		.toLowerCase()
 		.replace(/[\s  ]/g, '')
-		.replace(/(грн|uah|₴)\.?$/, '');
+		.replace(/^[€$£₴¥]/, '')
+		.replace(/(грн|uah|₴|€|\$|£|¥|zł|zl|eur|usd|pln)\.?$/, '');
 	if (!s) return null;
 
 	let total = 0;

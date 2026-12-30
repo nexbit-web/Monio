@@ -17,10 +17,9 @@
 	--card-foreground: oklch(0.145 0 0);
 	--popover: oklch(1 0 0);
 	--popover-foreground: oklch(0.145 0 0);
-	/* Головна дія, фокус поля, вибране — у колір сайдбару. Типова тема
-	   чорна, тож і кнопки чорні; кольорова тема з налаштувань перефарбовує
-	   їх (src/lib/accent.ts). */
-	--primary: #111111;
+	/* Єдиний акцентний колір — системний синій, як в iOS: головна дія,
+	   вибраний розділ сайдбару, фокус поля, «Новая операция». */
+	--primary: #007aff;
 	--primary-foreground: #ffffff;
 	--secondary: oklch(0.97 0 0);
 	--secondary-foreground: oklch(0.205 0 0);
@@ -31,7 +30,7 @@
 	--destructive: oklch(0.577 0.245 27.325);
 	--border: oklch(0.922 0 0);
 	--input: oklch(0.922 0 0);
-	--ring: #111111;
+	--ring: #007aff;
 	/* Піднятий елемент усередині картки чи діалога: поле вводу, вибраний
 	   сегмент перемикача. Раніше тут стояв --background, але в темній темі
 	   він чорний, і всередині сірого діалога давав чорні провали. */
@@ -50,10 +49,7 @@
 	--block-border: transparent;
 	/* Шапка таблиці — на щабель темніша за клітинки (вони — bg-card). */
 	--table-head: #f7f7f7;
-	--rail: #111111;
-	--violet: #6647f0;
-	--violet-soft: #8f7af5;
-	/* Графики Monio: прогнаны через валидатор на #fff и #f8f8f8, все пары. */
+	/* Графики FinTrack: прогнаны через валидатор на #fff и #f8f8f8, все пары. */
 	--chart-1: #00948f;
 	--chart-2: #7c4ddb;
 	--chart-3: #c27c00;
@@ -96,8 +92,9 @@
 	/* Меню підняте над панеллю — на щабель світліше. */
 	--popover: #191919;
 	--popover-foreground: #eeeeee;
-	--primary: #eeeeee;
-	--primary-foreground: #111111;
+	/* Синій iOS для темної теми — трохи світліший. */
+	--primary: #0a84ff;
+	--primary-foreground: #ffffff;
 	--secondary: #222222;
 	--secondary-foreground: #eeeeee;
 	--muted: #222222;
@@ -110,7 +107,7 @@
 	/* Рамка поля трохи помітніша за роздільник — інакше порожнього інпута
 	   на темному тлі не видно. */
 	--input: #313131;
-	--ring: #606060;
+	--ring: #0a84ff;
 	/* Піднятий елемент усередині картки: поле вводу, вибраний сегмент. */
 	--surface: #222222;
 	--brand: #7209b7;
@@ -127,9 +124,6 @@
 	--block-border: #2a2a2a;
 	/* Шапка таблиці світліша за клітинки (#111), як у ClickUp. */
 	--table-head: #191919;
-	--rail: #191919;
-	--violet: #8f7af5;
-	--violet-soft: #b4a6ff;
 	/* Те же роли; шаги проверены на #111 и #090909. */
 	--chart-1: #00aaab;
 	--chart-2: #935edf;
@@ -196,9 +190,6 @@
 	--color-panel: var(--panel);
 	--color-canvas: var(--canvas);
 	--color-table-head: var(--table-head);
-	--color-rail: var(--rail);
-	--color-violet: var(--violet);
-	--color-violet-soft: var(--violet-soft);
 	--radius-sm: calc(var(--radius) * 0.6);
 	--radius-md: calc(var(--radius) * 0.8);
 	--radius-lg: var(--radius);
@@ -258,7 +249,7 @@
 }
 
 /* ─── Полоска загрузки (nav-progress.svelte) ───────────────────────────────
-   Вид как у nprogress в CRM: 2px в цвет темы, без спиннера, со свечением. */
+   Вид как у nprogress в CRM: 2px акцентным синим, без спиннера, со свечением. */
 .nav-progress {
 	pointer-events: none;
 	position: fixed;
@@ -304,6 +295,56 @@
 	.nav-progress {
 		animation: none;
 		transform: translateX(-30%);
+	}
+}
+
+/* ─── Окно настроек (settings-dialog.svelte) ───────────────────────────────
+   Цвета --sidebar-* в :root — для тёмной колонки разделов. Колонка в окне
+   настроек светлая, в тон окна: серая подложка, выбранный пункт — плашка. */
+.settings-nav {
+	--sidebar: color-mix(in srgb, var(--muted) 70%, var(--popover));
+	--sidebar-foreground: var(--foreground);
+	--sidebar-accent: color-mix(in srgb, var(--foreground) 7%, transparent);
+	--sidebar-accent-foreground: var(--foreground);
+	--sidebar-border: var(--border);
+	--sidebar-ring: var(--ring);
+}
+
+/* ─── Спиннер на кнопке (src/lib/busy.ts) ──────────────────────────────────
+   Пока идёт действие: текст и иконки прозрачные (ширина кнопки та же),
+   по центру крутится кольцо цвета текста — на тёмной кнопке белое, на
+   светлой тёмное. Нажать ещё раз нельзя. */
+[data-loading] {
+	pointer-events: none;
+	-webkit-text-fill-color: transparent;
+}
+[data-loading]:disabled {
+	opacity: 1;
+}
+[data-loading] svg,
+[data-loading] img {
+	visibility: hidden;
+}
+[data-loading]::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	width: 1rem;
+	height: 1rem;
+	margin: auto;
+	border: 2px solid color-mix(in srgb, currentColor 22%, transparent);
+	border-top-color: currentColor;
+	border-radius: 9999px;
+	animation: busy-spin 0.6s linear infinite;
+}
+@keyframes busy-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	[data-loading]::after {
+		animation-duration: 1.6s;
 	}
 }
 

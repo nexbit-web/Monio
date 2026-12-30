@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { flip } from 'svelte/animate';
-	import { fly } from 'svelte/transition';
+	import { backOut, cubicIn, cubicOut } from 'svelte/easing';
 	// Иконки по одной: импорт всего @lucide/svelte в dev грузит тысячи модулей.
 	import Check from '@lucide/svelte/icons/check';
 	import Info from '@lucide/svelte/icons/info';
@@ -8,10 +8,11 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import X from '@lucide/svelte/icons/x';
 	import { toasts, type ToastAction, type ToastItem, type ToastTone } from '$lib/toast.svelte';
+	import { Kbd, KbdGroup } from '$lib/components/ui/kbd/index.js';
 
 	/**
-	 * Стос тостів у стилі ClickUp. Місце задає батько (`class`): у CRM —
-	 * лівий нижній кут робочої панелі, на сторінці входу — кут вікна.
+	 * Стос тостів у стилі ClickUp — зверху посередині вікна, найсвіжіший
+	 * угорі. Відступ від краю задає батько (`class`).
 	 *
 	 * Клавіші, поки тост на екрані (і фокус не в полі вводу):
 	 * 1, 2, 3 — дії найсвіжішого тосту (1 — головна, праворуч);
@@ -35,7 +36,7 @@
 	};
 
 	const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-	const undoKeys = isMac ? '⌘Z' : 'Ctrl Z';
+	const undoKeys = isMac ? ['⌘', 'Z'] : ['Ctrl', 'Z'];
 
 	/** Гарячі клавіші не перехоплюємо, поки людина друкує. */
 	function typing(target: EventTarget | null): boolean {
@@ -83,7 +84,28 @@
 		'border border-[#e2e2e2] bg-white text-[#3a3a3a] hover:bg-[#f5f5f5] dark:border-white/10 dark:bg-transparent dark:text-[#dddddd] dark:hover:bg-white/6';
 	const main =
 		'bg-[#202020] text-white hover:bg-[#333] dark:bg-[#eeeeee] dark:text-[#111] dark:hover:bg-white';
-	const hint = 'text-[#9a9a9a] dark:text-[#7c7c7c]';
+	/** Клавіша-підказка (shadcn Kbd) — трохи менша за кнопку, у її кольорах. */
+	const key = 'h-4.5 min-w-4.5 px-1 text-[11px]';
+	const keyOnMain = 'bg-white/15 text-white/70 dark:bg-black/10 dark:text-black/55';
+
+	/**
+	 * Тост виринає з-за верхнього краю вікна й пірнає назад. Старт — повністю
+	 * схований (висота картки + відступ згори), поява з легким «хоп»
+	 * (backOut трохи проскакує й повертається), відхід розганяється вгору.
+	 */
+	function dive(node: HTMLElement, { duration = 420, easing = backOut } = {}) {
+		const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const distance = reduce ? 8 : node.offsetHeight + 24;
+		return {
+			duration: reduce ? 150 : duration,
+			easing,
+			css: (t: number, u: number) =>
+				`transform: translateY(${-u * distance}px) scale(${0.94 + 0.06 * t}); opacity: ${Math.min(1, t * 1.8)}`
+		};
+	}
+
+	/** Стос росте вниз від верхнього краю: новий тост — першим. */
+	const newestFirst = $derived([...toasts.items].reverse());
 
 	const rich = (item: ToastItem) =>
 		Boolean(item.subject || item.description || item.actions?.length);
@@ -116,21 +138,23 @@
 {#snippet undoButton(item: ToastItem)}
 	<button type="button" class="{button} {secondary}" onclick={() => runUndo(item)}>
 		Скасувати
-		<span class={hint}>{undoKeys}</span>
+		<KbdGroup>
+			{#each undoKeys as k (k)}<Kbd class={key}>{k}</Kbd>{/each}
+		</KbdGroup>
 	</button>
 {/snippet}
 
 <section
 	aria-label="Сповіщення"
-	class="pointer-events-none fixed z-100 flex flex-col items-start gap-2.5 {className}"
+	class="pointer-events-none fixed left-1/2 z-100 flex -translate-x-1/2 flex-col items-center gap-2.5 {className}"
 >
-	{#each toasts.items as item (item.id)}
+	{#each newestFirst as item (item.id)}
 		<!-- Картка як у ClickUp: у світлій темі біла, у темній — графітова,
 		     тонка рамка й мʼяка тінь. Хрестик завжди на куті. -->
 		<div
-			animate:flip={{ duration: 200 }}
-			in:fly={{ y: 12, duration: 200 }}
-			out:fly={{ x: -20, duration: 150 }}
+			animate:flip={{ duration: 320, easing: cubicOut }}
+			in:dive
+			out:dive={{ duration: 300, easing: cubicIn }}
 			role={item.tone === 'error' ? 'alert' : 'status'}
 			class="group pointer-events-auto relative w-max max-w-[min(384px,calc(100vw-32px))] rounded-[12px] border border-[#e6e6e6] bg-white text-[#202020] shadow-[0_6px_24px_-6px_rgba(0,0,0,0.14),0_1px_3px_rgba(0,0,0,0.05)] dark:border-white/10 dark:bg-[#1b1b1b] dark:text-[#eeeeee] dark:shadow-[0_8px_28px_-6px_rgba(0,0,0,0.6)] {rich(
 				item
@@ -159,15 +183,15 @@
 						{#if item.undo}{@render undoButton(item)}{/if}
 						{#each item.actions ?? [] as action, index (action.label)}
 							{@const primary = index === (item.actions?.length ?? 0) - 1}
-							{@const key = (item.actions?.length ?? 0) - index}
+							{@const shortcut = (item.actions?.length ?? 0) - index}
 							<button
 								type="button"
 								class="{button} {primary ? main : secondary}"
 								onclick={() => runAction(item, action)}
 							>
 								{action.label}
-								{#if key <= 9}
-									<span class="tabular-nums {primary ? 'opacity-55' : hint}">{key}</span>
+								{#if shortcut <= 9}
+									<Kbd class="{key} tabular-nums {primary ? keyOnMain : ''}">{shortcut}</Kbd>
 								{/if}
 							</button>
 						{/each}

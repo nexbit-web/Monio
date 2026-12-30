@@ -1,10 +1,10 @@
 <script lang="ts">
 	/** Строка операции в ленте: иконка категории, название и комментарий, сумма справа. */
-	import { formatMoney } from '$lib/money';
 	import { formatTime } from '$lib/date';
 	import { cn } from '$lib/utils';
 	import FinIcon from './fin-icon.svelte';
 	import TelegramLogo from './telegram-logo.svelte';
+	import { useMoney } from '$lib/money-context';
 
 	type Ref = { id: string; name: string; icon: string } | null;
 
@@ -28,6 +28,7 @@
 		showTime?: boolean;
 		onclick?: () => void;
 	} = $props();
+	const money = useMoney();
 
 	const title = $derived(
 		tx.type === 'TRANSFER' ? 'Перевод' : (tx.category?.name ?? 'Без категории')
@@ -72,7 +73,7 @@
 				tx.type === 'TRANSFER' && 'text-muted-foreground'
 			)}
 		>
-			{tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '−' : ''}{formatMoney(tx.amount)}
+			{tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '−' : ''}{money(tx.amount)}
 		</span>
 		{#if showTime}
 			<span class="block text-[11px] text-muted-foreground tabular"

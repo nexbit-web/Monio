@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import Page from './+page.svelte';
 import { analyze, type AdvisorInput, type MonthCell } from '$lib/advisor';
 import { formatMoney } from '$lib/money';
+import { CURRENCY_KEY } from '$lib/money-context';
 
 const NOW = new Date('2026-11-17T12:00:00Z');
 const TZ = 'Europe/Kyiv';
@@ -45,7 +46,11 @@ function page(
 		rates: { current: 45.39, date: '2026-11-17', monthEnd: { '2026-10': 45.53 } },
 		...over
 	};
-	return render(Page, { props: { data: { advice: analyze(input), reports } } as never }).body;
+	return render(Page, {
+		props: { data: { advice: analyze(input), reports } } as never,
+		// валюта страны — из контекста корневого layout
+		context: new Map([[CURRENCY_KEY, () => input.currency ?? 'UAH']])
+	}).body;
 }
 
 describe('страница «Наставник»', () => {
@@ -106,5 +111,24 @@ describe('страница «Наставник»', () => {
 	it('данных нет — пустое состояние', () => {
 		const body = page({ cells: [], saved: new Map(), firstTxAt: null });
 		expect(body).toContain('Наставнику нужны данные');
+	});
+
+	it('в другой стране — цель и суммы в её валюте, курс не НБУ', () => {
+		const body = page({
+			currency: 'EUR',
+			rates: { current: 0.9, date: '2026-11-17', monthEnd: {} }
+		});
+		const eur = (n: number) => formatMoney(uah(n), { code: 'EUR' });
+		// $100 по 0,9 € = 90 €
+		expect(body).toContain(eur(90));
+		expect(body).toContain(`по курсу на 17 ноября: ${eur(0.9)} за $1`);
+		expect(body).not.toContain('НБУ');
+		expect(body).not.toContain('₴');
+	});
+
+	it('в долларах — без курса', () => {
+		const body = page({ currency: 'USD', rates: { current: 1, date: '2026-11-17', monthEnd: {} } });
+		expect(body).toContain('Цель — откладывать $100 в месяц');
+		expect(body).not.toContain('по курсу');
 	});
 });

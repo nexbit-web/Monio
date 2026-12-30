@@ -1,5 +1,5 @@
 /**
- * Telegram-бот Monio. Главное — записать трату за одно сообщение:
+ * Telegram-бот FinTrack. Главное — записать трату за одно сообщение:
  * «250 продукты» → запись, категория узнана, ответ с кнопками исправления.
  *
  * Управление — клавиатурой внизу чата (ui.ts): главный экран и «Команды».
@@ -25,7 +25,18 @@ import { T_REPORTS, adviceView, loadMonth, weekView, type ReportUser } from './r
 import { formatDayShort, monthName } from './dates.ts';
 import { bestMatch, dropNameWords, learnableWord, matchCategory } from '../finance/categorize.ts';
 import { extractAccount, extractSaving, parseEntry } from './parse.ts';
+import { toEntryText, toNoteText } from '../voice/transcript.ts';
 import { goalProgressText, saveScreenText } from './advice-text.ts';
+import {
+	POPULAR_COUNTRIES,
+	findCountry,
+	flag,
+	isCountry,
+	ledgerOf,
+	countryName,
+	timezoneOf,
+	type Ledger
+} from '../../countries.ts';
 import { MAX_AMOUNT } from '../../money.ts';
 import {
 	FAILED,
@@ -46,6 +57,8 @@ import {
 	balanceText,
 	cardText,
 	categoriesText,
+	countrySetText,
+	countryText,
 	commandsText,
 	dayText,
 	deletedText,
@@ -86,7 +99,22 @@ export type BotContext = Context & { linked?: Link };
 export type BotOptions = {
 	/** готовый ответ getMe — тогда бот не ходит в сеть при старте (тесты, вебхук) */
 	botInfo?: UserFromGetMe;
+	/** голосовые сообщения; без этого бот отвечает, что понимает только текст */
+	voice?: VoiceOptions;
 };
+
+export type VoiceOptions = {
+	/** OGG/Opus голосового → текст; hints — названия категорий и счетов человека */
+	transcribe: (ogg: Uint8Array, hints: string[]) => Promise<string>;
+	/** файл Telegram по file_path; по умолчанию — с api.telegram.org */
+	download?: (filePath: string) => Promise<Uint8Array>;
+};
+
+/** Голосовое длиннее — не слушаем: запись траты укладывается в несколько секунд. */
+export const MAX_VOICE_SECONDS = 60;
+
+/** Подсказок модели не больше: длинный список размывает каждую. */
+const MAX_HINTS = 150;
 
 /** Сколько ждём сумму после выбора категории кнопкой — или новую сумму/описание при правке. */
 export const PENDING_TTL_MS = 15 * 60_000;
@@ -180,6 +208,8 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 	});
 
 	const me = (ctx: BotContext) => ctx.linked!;
+	/** Страна, где сейчас ведётся учёт: бот видит и пишет только её записи. */
+	const here = (ctx: BotContext): Ledger => ledgerOf(me(ctx).country);
 
 	/** Категория, выбранная кнопкой, — если её выбрали недавно. */
 	function pendingCategoryId(ctx: BotContext): string | null {
@@ -230,6 +260,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		balance: (ctx) => showBalance(ctx),
 		last: (ctx) => showHistory(ctx, 0),
 		undo: askUndo,
+		country: (ctx) => showCountry(ctx),
 		categories: async (ctx) =>
 			ctx.reply(categoriesText(await store.categories(me(ctx).userId)), { parse_mode: 'HTML' }),
 		help: (ctx) => ctx.reply(HELP, { parse_mode: 'HTML', reply_markup: mainKeyboard }),
@@ -256,31 +287,157 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		const editing = pendingEdit(ctx);
 		const keyPressed = !!id && (text.trim() === ACTIONS[id].label || isOldLabel(text));
 		if (editing && !keyPressed) return applyEdit(ctx, editing, text);
+		// «країна Польща», «страна германия» — сменить страну словами
+		const place = /^(?:країна|страна|country)\s+(.+)$/iu.exec(text.trim());
+		if (place && !/\d/.test(text)) return setCountryByName(ctx, place[1]);
 		if (id) return runAction(ctx, id, isOldLabel(text));
 		await record(ctx, text);
 	});
 
+	// ── Голосовые ───────────────────────────────────────────────────────
+
+	const voice = options.voice;
+	const download =
+		voice?.download ??
+		(async (filePath: string) => {
+			const res = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`);
+			if (!res.ok) throw new Error(`файл голосового: HTTP ${res.status}`);
+			return new Uint8Array(await res.arrayBuffer());
+		});
+
+	/** «печатает…» в шапке чата, пока слушаем: Telegram гасит его через 5 с. */
+	function keepTyping(ctx: BotContext): () => void {
+		const ping = () => void ctx.replyWithChatAction('typing').catch(() => {});
+		ping();
+		const timer = setInterval(ping, 4500);
+		return () => clearInterval(timer);
+	}
+
+	/** Что человек сказал — или null, если ответ уже отправлен (длинное, не вышло, тишина). */
+	async function hear(ctx: BotContext): Promise<string | null> {
+		const { duration } = ctx.message!.voice!;
+		if (duration > MAX_VOICE_SECONDS) {
+			await ctx.reply(T.voiceTooLong(MAX_VOICE_SECONDS));
+			return null;
+		}
+		const stop = keepTyping(ctx);
+		let heard: string;
+		try {
+			const { userId } = me(ctx);
+			const [file, categories, accounts] = await Promise.all([
+				ctx.getFile(),
+				store.categories(userId),
+				store.accounts(userId)
+			]);
+			if (!file.file_path) throw new Error('Telegram не дал file_path');
+			// подсказки модели: сперва названия категорий и счетов, потом слова-подсказки
+			const hints = [
+				...new Set([
+					...categories.map((c) => c.name),
+					...accounts.map((a) => a.name),
+					...categories.flatMap((c) => c.keywords)
+				])
+			].slice(0, MAX_HINTS);
+			heard = (await voice!.transcribe(await download(file.file_path), hints)).trim();
+		} catch (err) {
+			console.error('[bot] голосовое не распознано:', err);
+			await ctx.reply(T.voiceFailed, { reply_markup: mainKeyboard });
+			return null;
+		} finally {
+			stop();
+		}
+		if (!heard) {
+			await ctx.reply(T.voiceEmpty);
+			return null;
+		}
+		return heard;
+	}
+
+	if (voice)
+		bot.on('message:voice', async (ctx) => {
+			const heard = await hear(ctx);
+			if (!heard) return;
+			// ждём новую сумму или описание — голосом тоже можно
+			const editing = pendingEdit(ctx);
+			if (editing)
+				return applyEdit(
+					ctx,
+					editing,
+					editing.field === 'a' ? toEntryText(heard) : toNoteText(heard)
+				);
+			await record(ctx, toEntryText(heard), heard);
+		});
+
+	// ── Страна, где сейчас ведётся учёт ─────────────────────────────────
+
+	/** Кнопки стран: частые, кроме текущей, — по две в ряд. */
+	function countryKeyboard(current: string): InlineKeyboardMarkup {
+		const codes = POPULAR_COUNTRIES.filter((c) => c !== current).slice(0, 12);
+		return inline(grid(codes.map((c) => btn(`${flag(c)} ${countryName(c, 'uk')}`, `cty:${c}`))));
+	}
+
+	async function showCountry(ctx: BotContext) {
+		const { country } = me(ctx);
+		await ctx.reply(countryText(country), {
+			parse_mode: 'HTML',
+			reply_markup: countryKeyboard(country)
+		});
+	}
+
+	/** Новая страна — и часовой пояс её: дни, месяцы и отчёты по местному времени. */
+	async function changeCountry(ctx: BotContext, country: string) {
+		const link = me(ctx);
+		const tz = timezoneOf(country);
+		await Promise.all([store.setCountry(link.userId, country, tz), clearPending(ctx)]);
+		link.country = country;
+		link.tz = tz;
+	}
+
+	async function setCountryByName(ctx: BotContext, name: string) {
+		const country = findCountry(name);
+		if (!country) {
+			await ctx.reply(T.unknownCountry, { parse_mode: 'HTML' });
+			return;
+		}
+		await changeCountry(ctx, country);
+		await ctx.reply(countrySetText(country), { parse_mode: 'HTML', reply_markup: mainKeyboard });
+	}
+
+	bot.callbackQuery(/^cty:([A-Z]{2})$/, async (ctx) => {
+		const country = ctx.match[1];
+		if (!isCountry(country)) {
+			await ctx.answerCallbackQuery({ text: T.staleButton });
+			return;
+		}
+		await Promise.all([changeCountry(ctx, country), ctx.answerCallbackQuery()]);
+		await edit(ctx, countrySetText(country), inline([]));
+	});
+
 	// ── Запись операции ─────────────────────────────────────────────────
 
-	async function record(ctx: BotContext, text: string) {
+	/** heard — запись из голосового: что бот услышал, строкой над карточкой. */
+	async function record(ctx: BotContext, text: string, heard?: string) {
 		const { userId, tz, telegramId } = me(ctx);
 		const entry = parseEntry(text);
 		if (!entry) {
 			// человек, похоже, потерялся — заодно вернём кнопки, если их стёрли
-			await ctx.reply(NO_AMOUNT, { parse_mode: 'HTML', reply_markup: mainKeyboard });
+			await ctx.reply(heard ? T.voiceNoAmount(heard) : NO_AMOUNT, {
+				parse_mode: 'HTML',
+				reply_markup: mainKeyboard
+			});
 			return;
 		}
 
 		const occurredAt = new Date(ctx.message!.date * 1000 - entry.daysAgo * DAY_MS);
 		// «нз 1000», «відклав 500» — не трата, а отложенные деньги
 		const saving = extractSaving(entry.note);
-		if (saving) return recordSaving(ctx, entry.amount, saving.note, occurredAt);
+		if (saving) return recordSaving(ctx, entry.amount, saving.note, occurredAt, heard);
 
 		const month = monthKeyOf(occurredAt, tz);
 		const [categories, accounts, spent] = await Promise.all([
 			store.categories(userId),
 			store.accounts(userId),
-			store.spentByCategory(userId, monthRange(month, tz))
+			store.spentByCategory(userId, monthRange(month, tz), here(ctx))
 		]);
 		if (accounts.length === 0) {
 			await ctx.reply(NO_ACCOUNTS, { reply_markup: mainKeyboard });
@@ -318,15 +475,16 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 				occurredAt,
 				accountId: account.id,
 				categoryId: category?.id ?? null,
-				note: cleanNote || null
+				note: cleanNote || null,
+				ledger: here(ctx)
 			}),
 			me(ctx).pendingCategoryId ? store.setPending(telegramId, null) : null
 		]);
 
 		const extra: CardExtra =
 			tx.category && tx.type === 'EXPENSE'
-				? { spent: (spent.get(tx.category.id) ?? 0) + tx.amount, monthKey: month }
-				: {};
+				? { spent: (spent.get(tx.category.id) ?? 0) + tx.amount, monthKey: month, heard }
+				: { heard };
 		if (!tx.category) extra.ask = { hint: learnableWord(note, categories), change: false };
 
 		await ctx.reply(cardText(tx, tz, extra), {
@@ -341,7 +499,13 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 	 * Отложенное — перевод с обычного счёта (названного словом или основного)
 	 * на счёт «Накопления». Его нет — заводим. Только это и считается к цели.
 	 */
-	async function recordSaving(ctx: BotContext, amount: number, text: string, occurredAt: Date) {
+	async function recordSaving(
+		ctx: BotContext,
+		amount: number,
+		text: string,
+		occurredAt: Date,
+		heard?: string
+	) {
 		const { userId, tz, telegramId } = me(ctx);
 		const accounts = await store.accounts(userId);
 		const named = extractAccount(text, accounts);
@@ -366,12 +530,13 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 				occurredAt,
 				accountId: from.id,
 				toAccountId: to.id,
-				note: named.note.slice(0, MAX_NOTE) || null
+				note: named.note.slice(0, MAX_NOTE) || null,
+				ledger: here(ctx)
 			}),
 			me(ctx).pendingCategoryId ? store.setPending(telegramId, null) : null
 		]);
 		const footer = await goalFooter(ctx, monthKeyOf(occurredAt, tz));
-		await ctx.reply(cardText(tx, tz, { footer }), {
+		await ctx.reply(cardText(tx, tz, { footer, heard }), {
 			parse_mode: 'HTML',
 			reply_markup: cardKeyboard(tx, [])
 		});
@@ -384,14 +549,15 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		// иначе человек отправит «нз» ещё раз и отложит дважды.
 		try {
 			const [saved, rates] = await Promise.all([
-				store.savedByMonth(userId, tz, monthRange(key, tz)),
-				store.usdRates(new Date())
+				store.savedByMonth(userId, tz, monthRange(key, tz), here(ctx)),
+				store.usdRates(new Date(), here(ctx).currency)
 			]);
 			return goalProgressText(
 				key,
 				saved.get(key) ?? 0,
 				goalUsd,
-				rates.monthEnd[key] ?? rates.current
+				rates.monthEnd[key] ?? rates.current,
+				here(ctx).currency
 			);
 		} catch (err) {
 			console.error('[bot] не посчитали, сколько отложено:', err);
@@ -405,8 +571,8 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		const now = new Date();
 		const key = monthKeyOf(now, tz);
 		const [saved, rates, accounts] = await Promise.all([
-			store.savedByMonth(userId, tz, monthRange(key, tz)),
-			store.usdRates(now),
+			store.savedByMonth(userId, tz, monthRange(key, tz), here(ctx)),
+			store.usdRates(now, here(ctx).currency),
 			store.accounts(userId)
 		]);
 		const regular = accounts.filter((a) => a.type !== 'SAVINGS');
@@ -416,7 +582,8 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 			goalUsd,
 			rate: rates.current,
 			from: (regular.find((a) => a.isDefault) ?? regular[0])?.name ?? null,
-			to: accounts.find((a) => a.type === 'SAVINGS')?.name ?? null
+			to: accounts.find((a) => a.type === 'SAVINGS')?.name ?? null,
+			code: here(ctx).currency
 		});
 		await ctx.reply(view.text, {
 			parse_mode: 'HTML',
@@ -557,7 +724,11 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 	async function cardExtra(userId: string, tz: string, tx: Tx): Promise<CardExtra> {
 		if (tx.type !== 'EXPENSE' || !tx.category) return {};
 		const monthKey = monthKeyOf(tx.occurredAt, tz);
-		const spent = await store.spentByCategory(userId, monthRange(monthKey, tz));
+		// траты той страны, где записана операция
+		const spent = await store.spentByCategory(userId, monthRange(monthKey, tz), {
+			country: tx.country,
+			currency: tx.currency
+		});
 		return { spent: spent.get(tx.category.id) ?? 0, monthKey };
 	}
 
@@ -828,7 +999,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 
 	async function showDay(ctx: BotContext, key: string, inPlace = false) {
 		const { userId, tz } = me(ctx);
-		const txs = await store.between(userId, dayRange(key, tz));
+		const txs = await store.between(userId, dayRange(key, tz), here(ctx));
 		const today = dayKeyOf(new Date(), tz);
 		const prev = addDaysToKey(key, -1);
 		const next = addDaysToKey(key, 1);
@@ -841,7 +1012,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 					: [])
 			]
 		]);
-		const text = dayText(key, tz, txs);
+		const text = dayText(key, tz, txs, here(ctx).currency);
 		if (inPlace) await edit(ctx, text, nav);
 		else await ctx.reply(text, { parse_mode: 'HTML', reply_markup: nav });
 	}
@@ -859,7 +1030,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		const { userId, tz } = me(ctx);
 		const currentKey = monthKeyOf(new Date(), tz);
 		const prevKey = shiftMonth(key, -1);
-		const text = monthText(await loadMonth(store, userId, tz, key));
+		const text = monthText(await loadMonth(store, userId, tz, key, here(ctx)));
 		const nextKey = shiftMonth(key, 1);
 		const nav = inline([
 			[
@@ -884,7 +1055,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 
 	const reportUser = (ctx: BotContext): ReportUser => {
 		const { userId, tz, goalUsd, weeklyReport } = me(ctx);
-		return { id: userId, tz, goalUsd, weeklyReport };
+		return { id: userId, tz, goalUsd, weeklyReport, ledger: here(ctx) };
 	};
 
 	async function showWeek(ctx: BotContext, key: string, inPlace = false) {
@@ -934,7 +1105,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		const { userId } = me(ctx);
 		const [accounts, balances] = await Promise.all([
 			store.accounts(userId),
-			store.balances(userId)
+			store.balances(userId, here(ctx))
 		]);
 		const main = defaultOf(accounts);
 		const markup =
@@ -949,7 +1120,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 						)
 					)
 				: undefined;
-		const text = balanceText(accounts, balances);
+		const text = balanceText(accounts, balances, here(ctx));
 		if (inPlace) await edit(ctx, text, markup);
 		else await ctx.reply(text, { parse_mode: 'HTML', reply_markup: markup });
 	}
@@ -977,7 +1148,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 
 	async function showHistory(ctx: BotContext, skip: number, inPlace = false) {
 		const { userId, tz } = me(ctx);
-		const rows = await store.recent(userId, skip, HISTORY_PAGE + 1);
+		const rows = await store.recent(userId, skip, HISTORY_PAGE + 1, here(ctx));
 		const page = rows.slice(0, HISTORY_PAGE);
 		const nav = inline([
 			[

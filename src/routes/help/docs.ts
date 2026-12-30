@@ -27,6 +27,7 @@ export const SECTIONS = [
 	'categorize',
 	'site',
 	'advisor',
+	'countries',
 	'accounts',
 	'safety',
 	'faq'
@@ -63,7 +64,7 @@ type Ui = {
 export const UI: Record<Lang, Ui> = {
 	ru: {
 		name: 'Русский',
-		title: 'Как пользоваться Monio',
+		title: 'Как пользоваться FinTrack',
 		lead: 'Записывай траты одним сообщением в Telegram, а сайт сам разложит их по категориям и покажет, куда уходят деньги.',
 		jump: 'Содержание',
 		switcher: 'Язык',
@@ -81,13 +82,14 @@ export const UI: Record<Lang, Ui> = {
 		},
 		sections: {
 			start: 'Начать за минуту',
-			features: 'Что умеет Monio',
+			features: 'Что умеет FinTrack',
 			'bot-write': 'Запиши трату одним сообщением',
 			'bot-card': 'Исправить или удалить запись',
 			'bot-keys': 'Кнопки и команды бота',
 			categorize: 'Как бот узнаёт категорию',
 			site: 'Сайт: что где лежит',
 			advisor: 'Наставник: цель $100 в месяц',
+			countries: 'Страны и валюты',
 			accounts: 'Счета, остатки и переводы',
 			safety: 'Безопасность и доступ',
 			faq: 'Частые вопросы'
@@ -101,6 +103,7 @@ export const UI: Record<Lang, Ui> = {
 			categorize: 'Категории',
 			site: 'Сайт',
 			advisor: 'Наставник',
+			countries: 'Страны',
 			accounts: 'Счета',
 			safety: 'Безопасность',
 			faq: 'Вопросы'
@@ -108,7 +111,7 @@ export const UI: Record<Lang, Ui> = {
 	},
 	uk: {
 		name: 'Українська',
-		title: 'Як користуватися Monio',
+		title: 'Як користуватися FinTrack',
 		lead: 'Записуй витрати одним повідомленням у Telegram, а сайт сам розкладе їх за категоріями й покаже, куди йдуть гроші.',
 		jump: 'Зміст',
 		switcher: 'Мова',
@@ -126,13 +129,14 @@ export const UI: Record<Lang, Ui> = {
 		},
 		sections: {
 			start: 'Почати за хвилину',
-			features: 'Що вміє Monio',
+			features: 'Що вміє FinTrack',
 			'bot-write': 'Запиши витрату одним повідомленням',
 			'bot-card': 'Виправити або видалити запис',
 			'bot-keys': 'Кнопки й команди бота',
 			categorize: 'Як бот упізнає категорію',
 			site: 'Сайт: що де лежить',
 			advisor: 'Наставник: ціль $100 на місяць',
+			countries: 'Країни й валюти',
 			accounts: 'Рахунки, залишки й перекази',
 			safety: 'Безпека й доступ',
 			faq: 'Часті питання'
@@ -146,6 +150,7 @@ export const UI: Record<Lang, Ui> = {
 			categorize: 'Категорії',
 			site: 'Сайт',
 			advisor: 'Наставник',
+			countries: 'Країни',
 			accounts: 'Рахунки',
 			safety: 'Безпека',
 			faq: 'Питання'
@@ -153,7 +158,7 @@ export const UI: Record<Lang, Ui> = {
 	},
 	en: {
 		name: 'English',
-		title: 'How to use Monio',
+		title: 'How to use FinTrack',
 		lead: 'Record spending with one Telegram message, and the website sorts it into categories and shows where your money goes.',
 		jump: 'Contents',
 		switcher: 'Language',
@@ -171,13 +176,14 @@ export const UI: Record<Lang, Ui> = {
 		},
 		sections: {
 			start: 'Get started in a minute',
-			features: 'What Monio can do',
+			features: 'What FinTrack can do',
 			'bot-write': 'Record spending in one message',
 			'bot-card': 'Fix or delete a record',
 			'bot-keys': 'Bot buttons and commands',
 			categorize: 'How the bot finds the category',
 			site: 'The website: what is where',
 			advisor: 'Coach: $100 a month',
+			countries: 'Countries and currencies',
 			accounts: 'Accounts, balances and transfers',
 			safety: 'Security and access',
 			faq: 'FAQ'
@@ -191,6 +197,7 @@ export const UI: Record<Lang, Ui> = {
 			categorize: 'Categories',
 			site: 'Website',
 			advisor: 'Coach',
+			countries: 'Countries',
 			accounts: 'Accounts',
 			safety: 'Security',
 			faq: 'FAQ'

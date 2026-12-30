@@ -1,8 +1,8 @@
 /**
  * Разделы приложения — общий список для сайдбара и нижней панели на телефоне.
  *
- * `short` — подпись под иконкой, по-английски: колонка узкая, как в ClickUp, а
- * английские слова короче. `label` — полное название в подсказке сбоку.
+ * `label` — название в сайдбаре. `short` — подпись под иконкой в нижней
+ * панели телефона, по-английски: там тесно, а английские слова короче.
  */
 
 export type NavGlyph =
@@ -46,6 +46,26 @@ export const NAV: NavItem[] = [
 	// Шапки нет: профиль, тема, Telegram-бот, выход и экспорт — в настройках.
 	{ href: '/settings', label: 'Настройки', short: 'Settings', glyph: 'settings', system: true }
 ];
+
+/** Сайдбар: «Обзор» сверху отдельно, разделы — группами с подписью, служебное — внизу. */
+export type NavGroup = { label: string | null; items: NavItem[] };
+
+const byHref = (href: string): NavItem => {
+	const item = NAV.find((entry) => entry.href === href);
+	if (!item) throw new Error(`Нет раздела ${href}`);
+	return item;
+};
+
+export const NAV_GROUPS: NavGroup[] = [
+	{ label: null, items: [byHref('/')] },
+	{ label: 'Учёт', items: ['/transactions', '/categories', '/accounts'].map(byHref) },
+	{ label: 'Анализ', items: ['/reports', '/advisor'].map(byHref) }
+];
+
+export const NAV_SYSTEM: NavItem[] = NAV.filter((item) => item.system);
+
+/** Cookie со свёрнутым сайдбаром — сервер сразу отдаёт страницу нужной ширины. */
+export const SIDEBAR_COOKIE = 'fintrack-sidebar';
 
 export function isActive(pathname: string, href: string): boolean {
 	if (href === '/') return pathname === '/';

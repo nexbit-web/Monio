@@ -2,7 +2,6 @@ import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { db } from '$lib/server/db';
 import {
-	activeSessions,
 	checkPassword,
 	hashPassword,
 	loginLimits,
@@ -10,55 +9,11 @@ import {
 	revokeOtherSessions,
 	verifyPassword
 } from '$lib/server/auth';
-import { KNOWN_PASSWORDS } from '$lib/server/password';
 import { waitText } from '$lib/server/rate-limit';
 import { botUsername, createLinkCode, isBotConfigured } from '$lib/server/telegram';
 import { isTimezone } from '$lib/date';
-import type { Actions, PageServerLoad } from './$types';
-
-export const load: PageServerLoad = async ({ locals }) => {
-	const user = locals.user!;
-	const links = await db.telegramLink.findMany({
-		where: { userId: user.id },
-		orderBy: { createdAt: 'asc' }
-	});
-
-	const [sessions, knownPassword] = await Promise.all([
-		activeSessions(user.id),
-		usesKnownPassword(user.passwordHash)
-	]);
-
-	return {
-		profile: { name: user.name ?? '', email: user.email, timezone: user.timezone },
-		reports: { weekly: user.weeklyReport, monthly: user.monthlyReport, goalUsd: user.goalUsd },
-		security: {
-			sessions,
-			// пароль, который знают все (демо из открытого кода и т.п.)
-			knownPassword,
-			// почта демо-аккаунта опубликована в коде — половина входа уже известна
-			demoEmail: user.email === DEMO_EMAIL
-		},
-		telegram: {
-			configured: isBotConfigured(),
-			username: await botUsername(),
-			links: links.map((l) => ({
-				// BigInt не сериализуется в JSON — отдаём строкой
-				telegramId: l.telegramId.toString(),
-				username: l.username,
-				firstName: l.firstName,
-				createdAt: l.createdAt
-			}))
-		}
-	};
-};
-
-const DEMO_EMAIL = 'demo@moneta.local';
-
-async function usesKnownPassword(hash: string): Promise<boolean> {
-	// проверяем только самые вероятные, каждая проверка — scrypt (~50 мс)
-	for (const p of KNOWN_PASSWORDS.slice(0, 2)) if (await verifyPassword(hash, p)) return true;
-	return false;
-}
+import { isCountry, timezoneOf } from '$lib/countries';
+import type { Actions } from './$types';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -69,10 +24,7 @@ const securitySchema = z.object({
 	currentPassword: z.string().min(1, 'Введи текущий пароль').max(200)
 });
 
-const profileSchema = z.object({
-	name: z.string().trim().max(60),
-	timezone: z.string().max(60).refine(isTimezone, 'Неизвестный часовой пояс')
-});
+const profileSchema = z.object({ name: z.string().trim().max(60) });
 
 export const actions: Actions = {
 	profile: async ({ request, locals }) => {
@@ -81,7 +33,7 @@ export const actions: Actions = {
 			return fail(400, { message: parsed.error.issues[0]?.message ?? 'Проверь поля' });
 		await db.user.update({
 			where: { id: locals.user!.id },
-			data: { name: parsed.data.name || null, timezone: parsed.data.timezone }
+			data: { name: parsed.data.name || null }
 		});
 		return { saved: true };
 	},
@@ -149,6 +101,20 @@ export const actions: Actions = {
 			}
 		});
 		return { reportsSaved: true };
+	},
+
+	/**
+	 * Страна, где сейчас ведётся учёт (сайт и бот показывают только её записи),
+	 * и часовой пояс. Пояс не прислали — ставим пояс страны.
+	 */
+	country: async ({ request, locals }) => {
+		const form = await request.formData();
+		const country = String(form.get('country') ?? '');
+		if (!isCountry(country)) return fail(400, { message: 'Выбери страну из списка' });
+		const timezone = String(form.get('timezone') ?? '').slice(0, 60) || timezoneOf(country);
+		if (!isTimezone(timezone)) return fail(400, { message: 'Неизвестный часовой пояс' });
+		await db.user.update({ where: { id: locals.user!.id }, data: { country, timezone } });
+		return { countrySaved: true };
 	},
 
 	signOutOthers: async (event) => {

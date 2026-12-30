@@ -2,6 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import { filtersQuery, filtersWhere, parseFilters } from '$lib/server/finance/filters';
 import { deleteTransaction, saveTransaction } from '$lib/server/finance/transactions';
+import { ledgerOf } from '$lib/countries';
 import type { Actions, PageServerLoad } from './$types';
 
 const PAGE_SIZE = 50;
@@ -9,7 +10,8 @@ const PAGE_SIZE = 50;
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = locals.user!;
 	const filters = parseFilters(url.searchParams, user.timezone);
-	const where = filtersWhere(user.id, filters, user.timezone);
+	const ledger = ledgerOf(user.country);
+	const where = filtersWhere(user.id, filters, user.timezone, ledger);
 	const page = Math.max(1, Math.min(10_000, Number(url.searchParams.get('page')) || 1));
 
 	const ref = { select: { id: true, name: true, icon: true } };
@@ -25,7 +27,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		// суммы по всем типам сразу (без фильтра по типу) — для подписей на вкладках
 		db.transaction.groupBy({
 			by: ['type'],
-			where: filtersWhere(user.id, { ...filters, type: null }, user.timezone),
+			where: filtersWhere(user.id, { ...filters, type: null }, user.timezone, ledger),
 			_sum: { amount: true },
 			_count: { _all: true }
 		}),
@@ -78,7 +80,7 @@ export const actions: Actions = {
 	save: async ({ request, locals }) => {
 		const user = locals.user!;
 		const raw = Object.fromEntries(await request.formData());
-		const result = await saveTransaction(db, user.id, user.timezone, raw);
+		const result = await saveTransaction(db, user.id, user.timezone, raw, ledgerOf(user.country));
 		if (!result.ok) return fail(400, { message: result.message });
 		return { id: result.id };
 	},

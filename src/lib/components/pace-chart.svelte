@@ -5,7 +5,8 @@
 	 */
 	import { AreaChart } from 'layerchart';
 	import * as Chart from '$lib/components/ui/chart';
-	import { formatCompact, formatMoney } from '$lib/money';
+	import { formatCompact } from '$lib/money';
+	import { useMoney } from '$lib/money-context';
 
 	type Point = { day: number; total: number };
 
@@ -20,6 +21,7 @@
 		currentLabel: string;
 		previousLabel: string;
 	} = $props();
+	const money = useMoney();
 
 	// Одна строка на день: у прошлого месяца — весь месяц, у этого — до сегодня.
 	const rows = $derived.by(() => {
@@ -97,7 +99,7 @@
 							></span>
 							<span class="flex-1 text-muted-foreground">{name}</span>
 							<span class="font-medium text-foreground tabular-nums">
-								{formatMoney(Number(value))}
+								{money(Number(value))}
 							</span>
 						</div>
 					{/snippet}

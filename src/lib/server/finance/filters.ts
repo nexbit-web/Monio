@@ -1,6 +1,7 @@
 import type { Prisma } from '../prisma/client.ts';
 import type { TxType } from '../prisma/enums.ts';
 import { currentMonthKey, dayRange, isDayKey, isMonthKey, monthRange } from '../../date.ts';
+import type { Ledger } from '../../countries.ts';
 
 /**
  * Фильтры списка операций живут в URL, поэтому ссылку на выборку можно сохранить:
@@ -42,12 +43,18 @@ export function parseFilters(params: URLSearchParams, tz: string): TxFilters {
 	};
 }
 
+/** Записи страны ledger под фильтрами: другие страны в списке не видны. */
 export function filtersWhere(
 	userId: string,
 	f: TxFilters,
-	tz: string
+	tz: string,
+	ledger: Ledger
 ): Prisma.TransactionWhereInput {
-	const where: Prisma.TransactionWhereInput = { userId };
+	const where: Prisma.TransactionWhereInput = {
+		userId,
+		country: ledger.country,
+		currency: ledger.currency
+	};
 
 	if (f.month && f.month !== 'all') {
 		const r = monthRange(f.month, tz);

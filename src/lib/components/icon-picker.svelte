@@ -28,7 +28,7 @@
 			title={ICON_META[key].label}
 			class="rounded-[10px] p-0.5 transition-colors outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring {selected ===
 			key
-				? 'ring-2 ring-violet'
+				? 'ring-2 ring-primary'
 				: ''}"
 			onclick={() => (value = key)}
 		>

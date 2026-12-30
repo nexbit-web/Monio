@@ -5,7 +5,6 @@
 	 * скриншот. Ничего не нажимается. `numbered` — номера на кнопках, чтобы
 	 * подписать их рядом.
 	 */
-	import Mascot from '$lib/components/mascot.svelte';
 	import type { Btn, Msg } from '../examples';
 
 	let {
@@ -41,8 +40,7 @@
 
 <figure class="chat" role="img" aria-label={label}>
 	<div class="head">
-		<Mascot size={30} />
-		<div class="who"><b>Monio</b><span>бот</span></div>
+		<div class="who"><b>FinTrack</b><span>бот</span></div>
 	</div>
 
 	<div class="body">

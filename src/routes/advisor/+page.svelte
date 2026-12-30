@@ -11,7 +11,6 @@
 	import RichText from '$lib/components/rich-text.svelte';
 	import { toUsd, toUsdUp } from '$lib/advisor';
 	import { reasonRu, usd } from '$lib/advice-ru';
-	import { formatMoney } from '$lib/money';
 	import { monthGen, monthName, monthPrep } from '$lib/date';
 	import { cn } from '$lib/utils';
 	import Target from '@lucide/svelte/icons/target';
@@ -20,22 +19,20 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import Info from '@lucide/svelte/icons/info';
 	import Send from '@lucide/svelte/icons/send';
+	import { useMoney } from '$lib/money-context';
 
 	let { data } = $props();
+	const money = useMoney();
 
 	const a = $derived(data.advice);
 	const g = $derived(a.goal);
 	const m = $derived(a.month);
 	const p = $derived(a.plan);
 
-	const money = (kop: number) => formatMoney(kop);
 	const goalUsd = $derived(usd(g.usd));
 	/** «нз 3639» — гривны целиком, вверх */
 	const nz = (kop: number) => `«нз ${Math.ceil(kop / 100)}»`;
 
-	const rateText = $derived(
-		g.rate.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-	);
 	const rateDay = $derived(
 		g.rateDate ? `${Number(g.rateDate.slice(8))} ${monthGen(g.rateDate.slice(0, 7))}` : null
 	);
@@ -156,7 +153,7 @@
 	};
 </script>
 
-<svelte:head><title>Наставник · Monio</title></svelte:head>
+<svelte:head><title>Наставник · FinTrack</title></svelte:head>
 
 {#snippet line(l: Line)}
 	{@const Icon = toneIcon[l.tone]}
@@ -179,9 +176,9 @@
 	{:else}
 		<div class="grid gap-3 pt-1 pb-8 text-[15px] leading-relaxed">
 			<!-- Цель -->
-			<section class="rounded-xl border border-violet/30 bg-violet/5 px-5 py-4">
+			<section class="rounded-xl border border-primary/30 bg-primary/5 px-5 py-4">
 				<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-					<Target class="size-5 text-violet" />
+					<Target class="size-5 text-primary" />
 					<h2 class="text-[17px] font-semibold tracking-tight">
 						Цель — откладывать {goalUsd} в месяц
 					</h2>
@@ -191,12 +188,16 @@
 					>
 				</div>
 				<p class="mt-1 text-[13px] text-muted-foreground">
-					{#if rateDay}
-						Это <b class="text-foreground">{money(g.amount)}</b> по курсу НБУ на {rateDay}: {rateText}
-						₴ за доллар.
+					{#if a.currency === 'USD'}
+						<!-- цель и так в долларах — курс не нужен -->
+					{:else if rateDay}
+						Это <b class="text-foreground">{money(g.amount)}</b> по курсу {a.currency === 'UAH'
+							? 'НБУ '
+							: ''}на {rateDay}: {money(Math.round(g.rate * 100))} за $1.
 					{:else}
-						Примерно <b class="text-foreground">{money(g.amount)}</b> — курс НБУ сейчас недоступен,
-						считаю по {rateText} ₴.
+						Примерно <b class="text-foreground">{money(g.amount)}</b> — курс сейчас недоступен,
+						считаю по
+						{money(Math.round(g.rate * 100))} за $1.
 					{/if}
 					Считается только то, что ты отложил сам: в боте —
 					<b class="text-foreground">«нз 1000»</b>, здесь — переводом на счёт «Накопления».
@@ -216,7 +217,7 @@
 					<span class="text-muted-foreground">из {goalUsd} отложено</span>
 				</div>
 				<div
-					class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-violet/15"
+					class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-primary/15"
 					role="progressbar"
 					aria-label="Отложено из цели"
 					aria-valuenow={Math.round(progress * 100)}
@@ -224,7 +225,10 @@
 					aria-valuemax={100}
 				>
 					<div
-						class={cn('h-full rounded-full', m.status === 'done' ? 'bg-signal-green' : 'bg-violet')}
+						class={cn(
+							'h-full rounded-full',
+							m.status === 'done' ? 'bg-signal-green' : 'bg-primary'
+						)}
 						style:width="{Math.max(progress > 0 ? 2 : 0, progress * 100)}%"
 					></div>
 				</div>
@@ -307,7 +311,7 @@
 									{#if h.reasons.length}
 										<ul class="mt-1 grid gap-0.5 text-muted-foreground">
 											{#each h.reasons as r, i (i)}
-												<li><RichText text={reasonRu(r)} /></li>
+												<li><RichText text={reasonRu(r, a.currency)} /></li>
 											{/each}
 										</ul>
 									{/if}

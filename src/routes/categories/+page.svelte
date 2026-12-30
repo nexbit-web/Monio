@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '$lib/busy';
 	import toast from '$lib/toast.svelte';
 	import * as Card from '$lib/components/ui/card';
 	import * as Dialog from '$lib/components/ui/dialog';
@@ -14,14 +14,15 @@
 	import FinIcon from '$lib/components/fin-icon.svelte';
 	import IconPicker from '$lib/components/icon-picker.svelte';
 	import { CATEGORY_ICONS } from '$lib/icon-keys';
-	import { formatMoney } from '$lib/money';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Archive from '@lucide/svelte/icons/archive';
 	import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import { useMoney } from '$lib/money-context';
 
 	let { data } = $props();
+	const money = useMoney();
 
 	type Cat = (typeof data.categories)[number];
 
@@ -43,7 +44,7 @@
 	}
 </script>
 
-<svelte:head><title>Категории · Monio</title></svelte:head>
+<svelte:head><title>Категории · FinTrack</title></svelte:head>
 
 <PageHeader title="Категории" count={data.kindCounts.expense + data.kindCounts.income} />
 
@@ -72,7 +73,7 @@
 <div class="grid gap-3 pb-6">
 	<div>
 		<p class="max-w-2xl text-[13px] text-muted-foreground">
-			<b class="text-foreground">Ключевые слова</b> — по ним Мони в Telegram сам узнаёт категорию: напишешь
+			<b class="text-foreground">Ключевые слова</b> — по ним бот в Telegram сам узнаёт категорию: напишешь
 			«атб 320», и он запишет в «Продукты». Пиши основу слова без окончания: «продукт» поймает и «продукты»,
 			и «продуктов».
 		</p>
@@ -100,7 +101,7 @@
 					</div>
 					{#if isExpense}
 						<div class="hidden text-right text-xs sm:block">
-							<p class="font-medium tabular">{formatMoney(c.spentThisMonth)}</p>
+							<p class="font-medium tabular">{money(c.spentThisMonth)}</p>
 							<p class="text-muted-foreground">в этом месяце</p>
 						</div>
 					{/if}
@@ -229,7 +230,7 @@
 
 			{#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
 
-			<Button type="submit" disabled={saving}>{saving ? 'Сохраняем…' : 'Сохранить'}</Button>
+			<Button type="submit" disabled={saving}>Сохранить</Button>
 		</form>
 	</Dialog.Content>
 </Dialog.Root>

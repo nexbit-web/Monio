@@ -5,13 +5,13 @@
 	import PaceChart from '$lib/components/pace-chart.svelte';
 	import CategoryBars from '$lib/components/category-bars.svelte';
 	import MonthSwitcher from '$lib/components/month-switcher.svelte';
+	import CountryChip from '$lib/components/country-chip.svelte';
 	import TxRow from '$lib/components/tx-row.svelte';
-	import Mascot from '$lib/components/mascot.svelte';
 	import FinIcon from '$lib/components/fin-icon.svelte';
 	import { pill, primaryAction } from '$lib/table';
 	import EmptyState from '$lib/components/empty-state.svelte';
 	import { useTxDialog } from '$lib/tx-dialog.svelte';
-	import { formatMoney, percentChange } from '$lib/money';
+	import { percentChange } from '$lib/money';
 	import { monthGen, monthName, monthPrep, monthTitle } from '$lib/date';
 	import { cn } from '$lib/utils';
 	import NavIcon from '$lib/components/nav-icon.svelte';
@@ -19,8 +19,10 @@
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Send from '@lucide/svelte/icons/send';
+	import { useMoney } from '$lib/money-context';
 
 	let { data } = $props();
+	const money = useMoney();
 	const dialog = useTxDialog();
 
 	const net = $derived(data.totals.income - data.totals.expense);
@@ -48,7 +50,7 @@
 		`/transactions?${new URLSearchParams({ m: data.month, ...params })}`;
 </script>
 
-<svelte:head><title>Обзор · Monio</title></svelte:head>
+<svelte:head><title>Обзор · FinTrack</title></svelte:head>
 
 {#snippet delta(change: number | null, upIsBad: boolean)}
 	{#if change === null}
@@ -84,7 +86,6 @@
 {/snippet}
 
 <div class="mb-3 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5">
-	<Mascot size={28} />
 	<h1 class="text-[17px] font-semibold tracking-tight">
 		Привет{firstName ? `, ${firstName}` : ''}!
 	</h1>
@@ -93,6 +94,7 @@
 		{monthTitle(data.month).toLowerCase()}
 	</span>
 	<div class="ml-auto flex flex-wrap items-center gap-1.5">
+		<CountryChip country={data.country} />
 		<MonthSwitcher month={data.month} current={data.thisMonth} href={(m) => `/?m=${m}`} />
 		<button type="button" class={pill} onclick={() => dialog.show({ type: 'INCOME' })}>
 			<Plus size={13} /> Доход
@@ -132,19 +134,19 @@
 				<a href="/accounts" class="text-link hover:underline">{data.accounts.length} счёт(а) →</a>
 			{/snippet}
 
-			{@render stat('Доходы', formatMoney(data.totals.income), incomeNote)}
-			{@render stat('Расходы', formatMoney(data.totals.expense), expenseNote)}
-			{@render stat('Остаток месяца', formatMoney(net, { sign: true }), netNote)}
-			{@render stat('На всех счетах', formatMoney(data.totalBalance), balanceNote)}
+			{@render stat('Доходы', money(data.totals.income), incomeNote)}
+			{@render stat('Расходы', money(data.totals.expense), expenseNote)}
+			{@render stat('Остаток месяца', money(net, { sign: true }), netNote)}
+			{@render stat('На всех счетах', money(data.totalBalance), balanceNote)}
 		</div>
 
 		{#if data.coach}
 			{@const c = data.coach}
 			<a
 				href="/advisor"
-				class="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-violet/30 bg-violet/5 px-4 py-3 text-sm transition-colors hover:bg-violet/10"
+				class="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm transition-colors hover:bg-primary/10"
 			>
-				<span class="flex items-center gap-2 font-semibold text-violet">
+				<span class="flex items-center gap-2 font-semibold text-primary">
 					<NavIcon name="advisor" size={18} /> Наставник
 				</span>
 				<span>
@@ -152,11 +154,9 @@
 					{#if c.status === 'done'}
 						— цель месяца выполнена
 					{:else if (c.status === 'ok' || c.status === 'pace') && c.perDay !== null}
-						<span class="text-muted-foreground"
-							>· можно тратить ≈ {formatMoney(c.perDay)} в день</span
-						>
+						<span class="text-muted-foreground">· можно тратить ≈ {money(c.perDay)} в день</span>
 					{:else if c.status === 'short' && c.left !== null}
-						<span class="text-muted-foreground">· до цели не хватает {formatMoney(-c.left)}</span>
+						<span class="text-muted-foreground">· до цели не хватает {money(-c.left)}</span>
 					{/if}
 				</span>
 				<span class="ml-auto text-[13px] font-medium text-link">Подробнее →</span>
@@ -257,7 +257,7 @@
 							<span
 								class={cn('text-sm font-semibold tabular', a.balance < 0 && 'text-destructive')}
 							>
-								{formatMoney(a.balance)}
+								{money(a.balance)}
 							</span>
 						</a>
 					{/each}

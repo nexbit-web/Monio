@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * Переключатель разделов страницы в двух видах из CRM:
-	 * `pills` — пилюли с числом (фильтры над списком), выбранная — в цвет темы;
+	 * `pills` — пилюли с числом (фильтры над списком), выбранная — акцентным синим;
 	 * `segmented` — сегменты на серой дорожке, выбранный — белая плитка (периоды).
 	 */
 	import { pill, pillActive } from '$lib/table';
@@ -23,6 +23,7 @@
 			<a
 				href={tab.href}
 				data-sveltekit-noscroll
+				data-spin
 				aria-current={tab.active ? 'page' : undefined}
 				class="flex items-center rounded-[6px] px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors {tab.active
 					? 'bg-card text-foreground shadow-sm ring-1 ring-border'
@@ -38,6 +39,7 @@
 			<a
 				href={tab.href}
 				data-sveltekit-noscroll
+				data-spin
 				aria-current={tab.active ? 'page' : undefined}
 				class={tab.active ? pillActive : pill}
 			>

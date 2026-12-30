@@ -36,6 +36,7 @@ export type ActionId =
 	| 'last'
 	| 'undo'
 	| 'categories'
+	| 'country'
 	| 'help'
 	| 'commands'
 	| 'main';
@@ -152,6 +153,12 @@ export const ACTIONS: Record<ActionId, Action> = {
 		aliases: ['категории'],
 		old: ['🏷 Категории']
 	},
+	country: {
+		label: '🌍 Країна',
+		command: 'country',
+		description: 'Де ти зараз: записи й звіти — тільки цієї країни, у її валюті',
+		aliases: ['країна', 'страна', 'валюта', 'країни', 'страны', 'country']
+	},
 	help: {
 		label: '❓ Допомога',
 		command: 'help',
@@ -188,6 +195,7 @@ export const COMMAND_ORDER: ActionId[] = [
 	'last',
 	'undo',
 	'categories',
+	'country',
 	'commands',
 	'main',
 	'help'
@@ -205,7 +213,7 @@ export const COMMAND_ROWS: ActionId[][] = [
 	['expense', 'income', 'save'],
 	['today', 'week', 'month'],
 	['advice', 'balance', 'last'],
-	['undo', 'categories'],
+	['undo', 'categories', 'country'],
 	['help', 'main']
 ];
 

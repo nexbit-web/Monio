@@ -1,5 +1,7 @@
 import { db } from '$lib/server/db';
-import { totalsByCategoryMonth, totalsByMonth } from '$lib/server/finance/stats';
+import { totalsByCategoryMonth, totalsByCountry, totalsByMonth } from '$lib/server/finance/stats';
+import { convertWith, usdTable } from '$lib/server/rates';
+import { ledgerOf } from '$lib/countries';
 import { currentMonthKey, monthRange, monthsBetween, shiftMonth } from '$lib/date';
 import type { CategoryKind } from '$lib/server/prisma/enums';
 import type { PageServerLoad } from './$types';
@@ -16,12 +18,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const first = shiftMonth(last, -(n - 1));
 	const months = monthsBetween(first, last);
 	const range = { start: monthRange(first, tz).start, end: monthRange(last, tz).end };
+	// всё на странице — о стране, где сейчас ведётся учёт; другие страны — в блоке «По странам»
+	const ledger = ledgerOf(user.country);
 
-	const [byMonth, expenseCells, incomeCells, categories] = await Promise.all([
-		totalsByMonth(db, user.id, tz, range),
-		totalsByCategoryMonth(db, user.id, tz, range, 'EXPENSE'),
-		totalsByCategoryMonth(db, user.id, tz, range, 'INCOME'),
-		db.category.findMany({ where: { userId: user.id } })
+	const [byMonth, expenseCells, incomeCells, categories, byCountry] = await Promise.all([
+		totalsByMonth(db, user.id, tz, range, ledger),
+		totalsByCategoryMonth(db, user.id, tz, range, 'EXPENSE', ledger),
+		totalsByCategoryMonth(db, user.id, tz, range, 'INCOME', ledger),
+		db.category.findMany({ where: { userId: user.id } }),
+		totalsByCountry(db, user.id, range)
 	]);
 	const catById = new Map(categories.map((c) => [c.id, c]));
 
@@ -89,6 +94,26 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				: null
 		},
 		expensePivot: pivot(expenseCells, 'EXPENSE'),
-		incomePivot: pivot(incomeCells, 'INCOME')
+		incomePivot: pivot(incomeCells, 'INCOME'),
+		countries: await compareCountries(byCountry, ledger.currency)
 	};
 };
+
+/**
+ * Страны за период: каждая — в своей валюте, и для сравнения — в валюте
+ * текущей страны по сегодняшнему курсу. Одна страна — сравнивать не с чем,
+ * курс не запрашиваем.
+ */
+async function compareCountries(rows: Awaited<ReturnType<typeof totalsByCountry>>, to: string) {
+	const foreign = rows.some((r) => r.currency !== to);
+	const table = foreign ? await usdTable('latest') : null;
+	return rows
+		.map((r) => ({
+			...r,
+			inCurrent: {
+				income: convertWith(table, r.income, r.currency, to),
+				expense: convertWith(table, r.expense, r.currency, to)
+			}
+		}))
+		.sort((a, b) => (b.inCurrent.expense ?? 0) - (a.inCurrent.expense ?? 0));
+}

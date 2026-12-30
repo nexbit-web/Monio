@@ -4,7 +4,7 @@ import type { Config } from '@sveltejs/adapter-vercel';
 import { webhookCallback } from 'grammy';
 import { env } from '$env/dynamic/private';
 import { db } from '$lib/server/db';
-import { createBot } from '$lib/server/bot/bot';
+import { createBot, type VoiceOptions } from '$lib/server/bot/bot';
 import { prismaStore } from '$lib/server/bot/store';
 import type { RequestHandler } from './$types';
 
@@ -13,7 +13,18 @@ import type { RequestHandler } from './$types';
  * long polling там нет). Подключить: npm run bot:webhook -- https://твой-домен
  */
 
-/** До 30 с на сообщение: запас на «просыпание» Neon после простоя. */
+/**
+ * Распознавание голосовых грузится, только когда пришло голосовое: обычным
+ * сообщениям модель на 38 МБ не нужна.
+ */
+const voice: VoiceOptions = {
+	transcribe: async (ogg, hints) => (await import('$lib/server/voice')).recognizeVoice(ogg, hints)
+};
+
+/**
+ * До 30 с на сообщение: запас на «просыпание» Neon после простоя и на первую
+ * загрузку модели распознавания в память (пара секунд).
+ */
 export const config: Config = { maxDuration: 30 };
 
 // Один бот на экземпляр функции — его состояние общее и не содержит данных пользователей.
@@ -56,7 +67,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	if (typeof update?.update_id !== 'number') error(400, 'Bad update');
 	if (!firstTime(update.update_id)) return new Response('ok');
 
-	handle ??= webhookCallback(createBot(token, prismaStore(db)), 'sveltekit', {
+	handle ??= webhookCallback(createBot(token, prismaStore(db), { voice }), 'sveltekit', {
 		secretToken,
 		timeoutMilliseconds: 25_000
 	});

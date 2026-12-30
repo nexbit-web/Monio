@@ -1,10 +1,10 @@
 <script lang="ts">
 	import FinIcon from './fin-icon.svelte';
+	import { useMoney } from '$lib/money-context';
 	/**
 	 * Сводная «категория × месяц». Насыщенность ячейки — доля от максимума этой же строки,
 	 * так видно, в какой месяц категория была «тяжелее» всего. Один оттенок, текст всегда обычного цвета.
 	 */
-	import { formatMoney } from '$lib/money';
 	import { monthShort } from '$lib/date';
 
 	type Row = {
@@ -27,6 +27,7 @@
 		href: (categoryId: string | null, month: string) => string;
 		currentYear: number;
 	} = $props();
+	const money = useMoney();
 
 	const columnTotals = $derived(months.map((_, i) => rows.reduce((s, r) => s + r.values[i], 0)));
 	const grand = $derived(columnTotals.reduce((s, v) => s + v, 0));
@@ -36,7 +37,7 @@
 			? `background: color-mix(in oklch, var(--chart-1) ${Math.round(6 + 34 * (v / max))}%, transparent)`
 			: '';
 
-	const fmt = (v: number) => (v === 0 ? '—' : formatMoney(v, { currency: false }));
+	const fmt = (v: number) => (v === 0 ? '—' : money(v, { symbol: false }));
 </script>
 
 {#if rows.length === 0}
@@ -73,7 +74,7 @@
 									href={href(r.id, months[i])}
 									class="block rounded px-1.5 py-1 whitespace-nowrap tabular hover:ring-1 hover:ring-primary/60"
 									style={shade(v, rowMax)}
-									title="{r.name}, {monthShort(months[i], currentYear)}: {formatMoney(v)}"
+									title="{r.name}, {monthShort(months[i], currentYear)}: {money(v)}"
 								>
 									{fmt(v)}
 								</a>

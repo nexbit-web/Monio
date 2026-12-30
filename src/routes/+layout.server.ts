@@ -2,12 +2,22 @@ import type { LayoutServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { initializeUser } from '$lib/server/finance/defaults';
 import { DEFAULT_TZ } from '$lib/date';
-import { accentCookie, parseAccent, DEFAULT_ACCENT } from '$lib/accent';
+import { ledgerOf } from '$lib/countries';
+import { SIDEBAR_COOKIE } from '$lib/nav';
 
 export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 	const user = locals.user;
+	// свёрнутый сайдбар — из cookie, чтобы страница пришла сразу нужной ширины
+	const sidebarCollapsed = cookies.get(SIDEBAR_COOKIE) === 'collapsed';
 	if (!user)
-		return { user: null, tz: DEFAULT_TZ, categories: [], accounts: [], accent: DEFAULT_ACCENT };
+		return {
+			user: null,
+			tz: DEFAULT_TZ,
+			categories: [],
+			accounts: [],
+			sidebarCollapsed,
+			...ledgerOf(null)
+		};
 
 	// Старым аккаунтам и тем, кто зарегистрировался до появления категорий, создаём стартовый набор.
 	if (!user.initializedAt) await initializeUser(db, user.id);
@@ -31,7 +41,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 		tz: user.timezone,
 		categories,
 		accounts,
-		// цвет темы — из cookie, чтобы страница пришла сразу нужного цвета
-		accent: parseAccent(cookies.get(accentCookie(user.id)))
+		sidebarCollapsed,
+		// страна, где сейчас ведётся учёт, и её валюта — во всём интерфейсе
+		...ledgerOf(user.country)
 	};
 };

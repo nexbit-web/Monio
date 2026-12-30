@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Картинка сайта: окно Monio в миниатюре — колонка разделов, цифры месяца,
+	 * Картинка сайта: окно FinTrack в миниатюре — сайдбар, цифры месяца,
 	 * расходы по категориям и темп трат. Без надписей — она одна на все языки.
 	 */
 	let { label }: { label: string } = $props();
@@ -24,32 +24,50 @@
 		rx="20"
 		style="fill: var(--shell); stroke: var(--border)"
 	/>
-	<!-- колонка разделов -->
-	<rect x="10" y="10" width="40" height="260" rx="10" style="fill: var(--rail)" />
-	<circle cx="30" cy="32" r="10" fill="#ffc83d" />
-	<rect x="22" y="52" width="16" height="16" rx="5" fill="#fff" opacity="0.22" />
+	<!-- сайдбар (свёрнутый): логотип-монета, страна учёта, «Новая операция», разделы -->
+	<line x1="50" y1="1" x2="50" y2="279" style="stroke: var(--border)" />
+	<circle cx="30" cy="30" r="10" style="fill: var(--muted-foreground)" />
+	<rect
+		x="19"
+		y="52"
+		width="22"
+		height="22"
+		rx="6"
+		style="fill: var(--foreground)"
+		opacity="0.88"
+	/>
+	<circle cx="30" cy="94" r="9" style="fill: var(--primary)" />
+	<rect
+		x="16"
+		y="111"
+		width="28"
+		height="28"
+		rx="8"
+		style="fill: var(--foreground)"
+		opacity="0.08"
+	/>
 	{#each [0, 1, 2, 3, 4] as i (i)}
 		<rect
 			x="21"
-			y={80 + i * 28}
+			y={116 + i * 26}
 			width="18"
 			height="18"
 			rx="5"
-			fill="#fff"
-			opacity={i === 0 ? 1 : 0.35}
+			style="fill: var(--foreground)"
+			opacity={i === 0 ? 0.75 : 0.22}
 		/>
 	{/each}
-	<rect x="21" y="244" width="18" height="18" rx="5" fill="#fff" opacity="0.35" />
+	<rect
+		x="21"
+		y="248"
+		width="18"
+		height="18"
+		rx="5"
+		style="fill: var(--foreground)"
+		opacity="0.22"
+	/>
 
 	<!-- рабочая панель -->
-	<rect
-		x="58"
-		y="10"
-		width="352"
-		height="260"
-		rx="12"
-		style="fill: var(--card); stroke: var(--border)"
-	/>
 	<rect
 		x="72"
 		y="24"

@@ -4,13 +4,13 @@
 	 * шапка на ступень темнее, строки по 36 px. Дни — строками-группами, как
 	 * группы статусов в ClickUp: дата, число операций и итог дня справа.
 	 */
-	import { formatMoney } from '$lib/money';
 	import { dayHeading, formatTime } from '$lib/date';
 	import { bodyRow, cell, headRow, table } from '$lib/table';
 	import { cn } from '$lib/utils';
 	import FinIcon from './fin-icon.svelte';
 	import TelegramLogo from './telegram-logo.svelte';
 	import Monitor from '@lucide/svelte/icons/monitor';
+	import { useMoney } from '$lib/money-context';
 
 	type Ref = { id: string; name: string; icon: string } | null;
 	type Row = {
@@ -34,6 +34,7 @@
 		tz: string;
 		onedit: (row: Row) => void;
 	} = $props();
+	const money = useMoney();
 
 	const columns =
 		'grid-cols-[60px_minmax(200px,1.2fr)_minmax(180px,1.5fr)_minmax(150px,0.9fr)_112px_132px]';
@@ -69,7 +70,7 @@
 							g.net > 0 ? 'text-signal-green' : 'text-muted-foreground'
 						)}
 					>
-						{formatMoney(g.net, { sign: true })}
+						{money(g.net, { sign: true })}
 					</span>
 				{/if}
 			</div>
@@ -121,7 +122,7 @@
 						)}
 						role="cell"
 					>
-						{r.type === 'INCOME' ? '+' : r.type === 'EXPENSE' ? '−' : ''}{formatMoney(r.amount)}
+						{r.type === 'INCOME' ? '+' : r.type === 'EXPENSE' ? '−' : ''}{money(r.amount)}
 					</span>
 				</button>
 			{/each}

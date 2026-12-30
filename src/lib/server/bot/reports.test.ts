@@ -250,7 +250,9 @@ describe('«💡 Поради»', () => {
 		await t.send(ACTIONS.advice.label);
 		const text = t.tg.lastText();
 		expect(text).toContain('💡 <b>Фінансовий наставник</b>');
-		expect(text).toContain(`🎯 Ціль — <b>$100 на місяць</b>: ${m(4_000)} за курсом НБУ 40,00 ₴`);
+		expect(text).toContain(
+			`🎯 Ціль — <b>$100 на місяць</b>: ${m(4_000)} за курсом НБУ ${m(40)} за $1`
+		);
 		expect(text).toContain(`📅 <b>Листопад</b>: зароблено ${m(40_000)}, витрачено ${m(2_200)}`);
 		expect(text).toContain(`відкладено <b>$0 з $100</b> — ще ${m(4_000)}`);
 		// свободных денег хватает — подсказывает отложить сразу

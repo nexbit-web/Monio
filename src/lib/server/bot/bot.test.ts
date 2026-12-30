@@ -63,7 +63,7 @@ describe('доступ', () => {
 		expect(t.tg.lastText()).toBe(NOT_LINKED);
 	});
 
-	it('/start с кодом из Monio привязывает, создаёт категории и даёт клавиатуру', async () => {
+	it('/start с кодом из FinTrack привязывает, создаёт категории и даёт клавиатуру', async () => {
 		t = setup({ linked: false });
 		const fresh = t.mem.addUser({ initialized: false });
 		t.mem.addCode('code123', fresh, new Date(Date.now() + 60_000));
@@ -188,7 +188,7 @@ describe('запись одним сообщением', () => {
 		expect(t.mem.calls.link).toBe(2);
 	});
 
-	it('отвязку в Monio бот замечает не позже чем через минуту', async () => {
+	it('отвязку в FinTrack бот замечает не позже чем через минуту', async () => {
 		await t.send('250 продукты');
 		t.mem.links.clear();
 		vi.setSystemTime(NOW.getTime() + 61_000);

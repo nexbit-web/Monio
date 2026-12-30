@@ -1,28 +1,17 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance } from '$lib/busy';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
 	import AuthShell from '$lib/components/auth-shell.svelte';
 
 	let { data, form } = $props();
-	let loading = $state(false);
 </script>
 
-<svelte:head><title>Вход · Monio</title></svelte:head>
+<svelte:head><title>Вход · FinTrack</title></svelte:head>
 
 <AuthShell title="Вход" subtitle="Почта и пароль">
-	<form
-		method="POST"
-		use:enhance={() => {
-			loading = true;
-			return async ({ update }) => {
-				await update();
-				loading = false;
-			};
-		}}
-		class="grid gap-4"
-	>
+	<form method="POST" use:enhance class="grid gap-4">
 		<input type="hidden" name="redirectTo" value={data.redirectTo} />
 
 		<div class="grid gap-2">
@@ -52,9 +41,7 @@
 			<p class="text-sm text-destructive" role="alert">{form.message}</p>
 		{/if}
 
-		<Button type="submit" size="lg" disabled={loading} class="w-full">
-			{loading ? 'Входим…' : 'Войти'}
-		</Button>
+		<Button type="submit" size="lg" class="w-full">Войти</Button>
 	</form>
 
 	{#snippet footer()}
@@ -62,7 +49,7 @@
 			Нет аккаунта? <a href="/register" class="font-medium text-link hover:underline">Регистрация</a
 			>
 		{:else}
-			Monio — личная CRM: новые аккаунты не создаются.
+			FinTrack — личная CRM: новые аккаунты не создаются.
 		{/if}
 	{/snippet}
 </AuthShell>

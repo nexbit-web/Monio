@@ -5,7 +5,8 @@
 	 */
 	import { BarChart } from 'layerchart';
 	import * as Chart from '$lib/components/ui/chart';
-	import { formatCompact, formatMoney } from '$lib/money';
+	import { formatCompact } from '$lib/money';
+	import { useMoney } from '$lib/money-context';
 
 	let {
 		rows,
@@ -16,6 +17,7 @@
 		/** полное название месяца в подсказке */
 		title: (month: string) => string;
 	} = $props();
+	const money = useMoney();
 
 	const config = {
 		income: { label: 'Доходы', color: 'var(--chart-1)' },
@@ -58,7 +60,7 @@
 						></span>
 						<span class="flex-1 text-muted-foreground">{name}</span>
 						<span class="font-medium text-foreground tabular-nums">
-							{formatMoney(Number(value))}
+							{money(Number(value))}
 						</span>
 					</div>
 				{/snippet}

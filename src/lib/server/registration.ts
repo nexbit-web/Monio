@@ -2,7 +2,7 @@ import { env } from '$env/dynamic/private';
 import { db } from './db';
 
 /**
- * Monio — личная CRM: регистрация открыта, только пока в базе нет ни одного
+ * FinTrack — личная CRM: регистрация открыта, только пока в базе нет ни одного
  * аккаунта (первый запуск). Дальше — лишь если явно разрешить
  * ALLOW_REGISTRATION=true в .env.
  */

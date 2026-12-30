@@ -3,9 +3,10 @@
 	 * Рейтинг категорий: одна полоса на категорию, один цвет (величина, а не идентичность).
 	 * Если у категории есть лимит — полоса показывает долю лимита, а превышение подписано словами.
 	 */
-	import { formatMoney, percentChange } from '$lib/money';
+	import { percentChange } from '$lib/money';
 	import FinIcon from './fin-icon.svelte';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import { useMoney } from '$lib/money-context';
 
 	type Item = {
 		id: string | null;
@@ -29,6 +30,7 @@
 		compare?: boolean;
 		emptyText?: string;
 	} = $props();
+	const money = useMoney();
 
 	const max = $derived(Math.max(1, ...items.map((i) => i.amount)));
 </script>
@@ -49,7 +51,7 @@
 				>
 					<FinIcon icon={item.icon} size={26} class="row-span-2" />
 					<span class="truncate text-sm">{item.name}</span>
-					<span class="text-sm font-semibold tabular">{formatMoney(item.amount)}</span>
+					<span class="text-sm font-semibold tabular">{money(item.amount)}</span>
 
 					<span class="relative h-1.5 overflow-hidden rounded-full bg-muted">
 						<span
@@ -63,10 +65,10 @@
 						{#if item.budget}
 							{#if over}
 								<span class="inline-flex items-center gap-0.5 text-destructive">
-									<CircleAlert class="size-3" /> лимит +{formatMoney(item.amount - item.budget)}
+									<CircleAlert class="size-3" /> лимит +{money(item.amount - item.budget)}
 								</span>
 							{:else}
-								из {formatMoney(item.budget)}
+								из {money(item.budget)}
 							{/if}
 						{:else}
 							{share}%

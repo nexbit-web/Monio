@@ -8,7 +8,17 @@
  * их было легко найти.
  */
 import { formatMoney, percentChange } from '../../money.ts';
-import { dayKeyOf, dayRange, daysInMonth, formatTime, shiftMonth } from '../../date.ts';
+import {
+	countryName,
+	currencyName,
+	currencyOf,
+	currencySymbol,
+	flag,
+	ledgerOf,
+	timezoneOf,
+	type Ledger
+} from '../../countries.ts';
+import { dayKeyOf, dayRange, daysInMonth, formatTime, shiftMonth, utcOffset } from '../../date.ts';
 import { iconEmoji } from '../../icon-keys.ts';
 import { dayHeading, formatDay, formatWhen, monthGen, monthLoc, monthTitle } from './dates.ts';
 import { ACTIONS, COMMAND_ORDER } from './ui.ts';
@@ -21,10 +31,10 @@ export const esc = (s: string) =>
 	s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** −250 ₴ / +30 000 ₴ / 5 000 ₴ (перевод) */
-export function signed(type: TxType, amount: number): string {
-	if (type === 'INCOME') return `+${formatMoney(amount)}`;
-	if (type === 'EXPENSE') return `−${formatMoney(amount)}`;
-	return formatMoney(amount);
+export function signed(type: TxType, amount: number, code = 'UAH'): string {
+	if (type === 'INCOME') return `+${formatMoney(amount, { code })}`;
+	if (type === 'EXPENSE') return `−${formatMoney(amount, { code })}`;
+	return formatMoney(amount, { code });
 }
 
 export const iconed = (x: { icon: string; name: string }) => `${iconEmoji(x.icon)} ${esc(x.name)}`;
@@ -66,16 +76,22 @@ export type CardExtra = {
 	ask?: { hint: string | null; change: boolean };
 	/** строка под карточкой: «Що змінити?», «Надішли нову суму…» (HTML) */
 	footer?: string;
+	/** запись из голосового — что бот услышал, строкой над карточкой */
+	heard?: string;
 };
+
+/** «🎙 «Купив продукти на 250 гривень»» — что бот услышал в голосовом. */
+export const heardLine = (heard: string) => `🎙 <i>«${esc(heard)}»</i>`;
 
 export function cardText(tx: Tx, tz: string, extra: CardExtra = {}): string {
 	const mark = tx.type !== 'TRANSFER' && !tx.category ? '❓' : '✅';
 	const head =
 		tx.type !== 'TRANSFER' && !tx.category
-			? `${mark} <b>${signed(tx.type, tx.amount)}</b> · <i>без категорії</i>`
-			: `${mark} <b>${signed(tx.type, tx.amount)}</b> · ${txLabel(tx)}`;
+			? `${mark} <b>${signed(tx.type, tx.amount, tx.currency)}</b> · <i>без категорії</i>`
+			: `${mark} <b>${signed(tx.type, tx.amount, tx.currency)}</b> · ${txLabel(tx)}`;
 
 	const lines = [head, `${iconed(tx.account)} · ${formatWhen(tx.occurredAt, tz)}`];
+	if (extra.heard) lines.unshift(heardLine(extra.heard), '');
 	if (tx.note) lines.push(`📝 ${esc(tx.note)}`);
 
 	const category = tx.category;
@@ -83,12 +99,14 @@ export function cardText(tx: Tx, tz: string, extra: CardExtra = {}): string {
 		const budget = category.monthlyBudget;
 		lines.push(
 			'',
-			`📊 У ${monthLoc(extra.monthKey)} на «${esc(category.name)}»: <b>${formatMoney(extra.spent)}</b>${budget ? ` з ${formatMoney(budget)}` : ''}`
+			`📊 У ${monthLoc(extra.monthKey)} на «${esc(category.name)}»: <b>${formatMoney(extra.spent, { code: tx.currency })}</b>${budget ? ` з ${formatMoney(budget, { code: tx.currency })}` : ''}`
 		);
 		if (budget) {
 			lines.push(budgetBar(extra.spent, budget));
 			if (extra.spent > budget)
-				lines.push(`⚠️ Ліміт перевищено на ${formatMoney(extra.spent - budget)}`);
+				lines.push(
+					`⚠️ Ліміт перевищено на ${formatMoney(extra.spent - budget, { code: tx.currency })}`
+				);
 		}
 	}
 
@@ -106,7 +124,7 @@ export function cardText(tx: Tx, tz: string, extra: CardExtra = {}): string {
 }
 
 export function deletedText(tx: Tx): string {
-	return `❌ Видалено: <s>${signed(tx.type, tx.amount)}</s> · ${txLabel(tx)}${tx.note ? ` · ${esc(tx.note)}` : ''}`;
+	return `❌ Видалено: <s>${signed(tx.type, tx.amount, tx.currency)}</s> · ${txLabel(tx)}${tx.note ? ` · ${esc(tx.note)}` : ''}`;
 }
 
 // ── Ввод кнопками ───────────────────────────────────────────────────────
@@ -125,7 +143,7 @@ export function askAmountText(category: Category): string {
 // ── Отчёты ──────────────────────────────────────────────────────────────
 
 function txLine(t: Tx, when: string): string {
-	return `${when} · ${txLabel(t)} — <b>${signed(t.type, t.amount)}</b>${t.note ? ` · ${esc(t.note)}` : ''}`;
+	return `${when} · ${txLabel(t)} — <b>${signed(t.type, t.amount, t.currency)}</b>${t.note ? ` · ${esc(t.note)}` : ''}`;
 }
 
 function sums(txs: Tx[]) {
@@ -145,7 +163,8 @@ export function dayTitle(key: string, tz: string): string {
 	return `${heading}, ${formatDay(dayRange(key, tz).start, tz)}`;
 }
 
-export function dayText(key: string, tz: string, txs: Tx[]): string {
+/** code — валюта страны, где сейчас ведётся учёт (все записи дня — в ней). */
+export function dayText(key: string, tz: string, txs: Tx[], code = 'UAH'): string {
 	const lines = [`📊 <b>${dayTitle(key, tz)}</b>`, ''];
 	if (txs.length === 0) {
 		lines.push(
@@ -157,8 +176,8 @@ export function dayText(key: string, tz: string, txs: Tx[]): string {
 	}
 	for (const t of txs) lines.push(txLine(t, formatTime(t.occurredAt, tz)));
 	const { expense, income } = sums(txs);
-	lines.push('', `🔴 Витрати: <b>${formatMoney(expense)}</b>`);
-	if (income) lines.push(`🟢 Доходи: <b>${formatMoney(income)}</b>`);
+	lines.push('', `🔴 Витрати: <b>${formatMoney(expense, { code })}</b>`);
+	if (income) lines.push(`🟢 Доходи: <b>${formatMoney(income, { code })}</b>`);
 	return clip(lines.join('\n'));
 }
 
@@ -172,16 +191,19 @@ export type MonthData = {
 	prevExpense: number;
 	byCategory: Map<string | null, number>;
 	categories: Category[];
+	/** валюта страны, где ведётся учёт */
+	currency: string;
 };
 
 export function monthText(m: MonthData): string {
 	const net = m.totals.income - m.totals.expense;
+	const money = (kop: number, sign = false) => formatMoney(kop, { code: m.currency, sign });
 	const lines = [
 		`📅 <b>${monthTitle(m.key)}</b>${m.current ? ` · 1–${m.day} ${monthGen(m.key)}` : ''}`,
 		'',
-		`🟢 Доходи: <b>${formatMoney(m.totals.income)}</b>`,
-		`🔴 Витрати: <b>${formatMoney(m.totals.expense)}</b>`,
-		`💰 Підсумок: <b>${formatMoney(net, { sign: true })}</b>`
+		`🟢 Доходи: <b>${money(m.totals.income)}</b>`,
+		`🔴 Витрати: <b>${money(m.totals.expense)}</b>`,
+		`💰 Підсумок: <b>${money(net, true)}</b>`
 	];
 
 	const byId = new Map(m.categories.map((c) => [c.id, c]));
@@ -192,7 +214,7 @@ export function monthText(m: MonthData): string {
 		for (const [id, sum] of ranked.slice(0, 10)) {
 			const c = id ? byId.get(id) : null;
 			const share = m.totals.expense ? Math.round((sum / m.totals.expense) * 100) : 0;
-			lines.push(`${c ? iconed(c) : '❓ Без категорії'} — ${formatMoney(sum)} · ${share}%`);
+			lines.push(`${c ? iconed(c) : '❓ Без категорії'} — ${money(sum)} · ${share}%`);
 		}
 		if (ranked.length > 10) lines.push(`…і ще ${ranked.length - 10}`);
 	} else if (!m.totals.income) {
@@ -207,7 +229,7 @@ export function monthText(m: MonthData): string {
 	if (over.length) {
 		lines.push('', '⚠️ <b>Перевищено ліміти</b>');
 		for (const { c, sum } of over)
-			lines.push(`${iconed(c)}: ${formatMoney(sum)} з ${formatMoney(c.monthlyBudget!)}`);
+			lines.push(`${iconed(c)}: ${money(sum)} з ${money(c.monthlyBudget!)}`);
 	}
 
 	const change = percentChange(m.totals.expense, m.prevExpense);
@@ -223,20 +245,30 @@ export function monthText(m: MonthData): string {
 		lines.push(
 			'',
 			pct === 0
-				? `${prev} пішло стільки ж — ${formatMoney(m.prevExpense)}.`
-				: `${prev} пішло ${formatMoney(m.prevExpense)} — ${now} на ${pct}% ${word}.`
+				? `${prev} пішло стільки ж — ${money(m.prevExpense)}.`
+				: `${prev} пішло ${money(m.prevExpense)} — ${now} на ${pct}% ${word}.`
 		);
 	}
 	return clip(lines.join('\n'));
 }
 
-export function balanceText(accounts: Account[], balances: Map<string, number>): string {
-	if (accounts.length === 0) return '💳 Активних рахунків немає — створи рахунок у Monio → Счета.';
+/** Остатки в стране ledger — только её записи, в её валюте. */
+export function balanceText(
+	accounts: Account[],
+	balances: Map<string, number>,
+	ledger: Ledger = ledgerOf(null)
+): string {
+	if (accounts.length === 0)
+		return '💳 Активних рахунків немає — створи рахунок у FinTrack → Счета.';
+	const code = ledger.currency;
 	const total = accounts.reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
-	const lines = ['💳 <b>Рахунки</b>', ''];
+	const lines = [
+		`💳 <b>Рахунки</b> · ${flag(ledger.country)} ${countryName(ledger.country, 'uk')}`,
+		''
+	];
 	for (const a of accounts)
-		lines.push(`${iconed(a)} — <b>${formatMoney(balances.get(a.id) ?? 0)}</b>`);
-	lines.push('', `💰 Усього: <b>${formatMoney(total)}</b>`);
+		lines.push(`${iconed(a)} — <b>${formatMoney(balances.get(a.id) ?? 0, { code })}</b>`);
+	lines.push('', `💰 Усього: <b>${formatMoney(total, { code })}</b>`);
 
 	const main = accounts.find((a) => a.isDefault) ?? accounts[0];
 	if (accounts.length > 1)
@@ -246,6 +278,33 @@ export function balanceText(accounts: Account[], balances: Map<string, number>):
 			`Разово — словом у повідомленні: <code>250 кава готівка</code>`
 		);
 	return lines.join('\n');
+}
+
+// ── Страна ──────────────────────────────────────────────────────────────
+
+/** «🇵🇱 Польща · zł польський злотий» */
+export function countryLine(code: string): string {
+	const cur = currencyOf(code);
+	return `${flag(code)} ${esc(countryName(code, 'uk'))} · ${currencySymbol(cur)} ${esc(currencyName(cur, 'uk'))}`;
+}
+
+/** Экран «🌍 Країна»: где сейчас ведётся учёт и как сменить. */
+export function countryText(code: string): string {
+	return [
+		`🌍 Зараз: <b>${countryLine(code)}</b>`,
+		'Записи, звіти й поради — тільки цієї країни, у її валюті.',
+		'',
+		'Приїхав в іншу — обери її кнопкою або напиши: <code>країна Польща</code>'
+	].join('\n');
+}
+
+export function countrySetText(code: string, now = new Date()): string {
+	const tz = timezoneOf(code);
+	return [
+		`✅ Тепер: <b>${countryLine(code)}</b>`,
+		`🕐 Місцевий час: <b>${formatTime(now, tz)}</b> (${utcOffset(tz, now)}) — за ним рахуємо дні й місяці.`,
+		'Нові записи — у цій валюті. Звіти, поради й рахунки — тільки цієї країни; інші країни нікуди не зникли, порівняти їх можна в FinTrack → Аналитика.'
+	].join('\n');
 }
 
 export const HISTORY_PAGE = 10;
@@ -285,7 +344,7 @@ export function categoriesText(categories: Category[]): string {
 			'',
 			'Кому купив — важливіше за товар: «сестрі куртка», «мамі ліки», «татові 500» — це Семья.',
 			'',
-			"Слова-підказки можна змінити в Monio → Категории. А якщо я не впізнав слово — обери категорію кнопкою, і я сам його запам'ятаю."
+			"Слова-підказки можна змінити в FinTrack → Категории. А якщо я не впізнав слово — обери категорію кнопкою, і я сам його запам'ятаю."
 		].join('\n')
 	);
 }
@@ -303,6 +362,8 @@ export const HELP = [
 	'<code>+30000 зарплата</code> — плюс перед сумою = дохід',
 	'<code>250 обід готівка</code> — слово рахунку («готівка», «картка») = з цього рахунку',
 	'',
+	"🎙 Або надішли голосове — скажи так само: «кава шістдесят п'ять», «вчора таксі сто вісімдесят». Розпізнаю на сервері FinTrack, запис нікуди не передаю.",
+	'',
 	"Тільки сума — <code>250</code> — і категорію обереш кнопкою. Не впізнав слово — обери категорію, і я його запам'ятаю.",
 	'Можна писати українською або російською.',
 	'',
@@ -313,6 +374,9 @@ export const HELP = [
 	'<b>Відкладати — ціль $100 на місяць</b>',
 	'<code>нз 1000</code> або <code>відклав 1000</code> — переказую на рахунок «Накопления». До цілі рахується лише те, що відклав сам.',
 	`«${ACTIONS.save.label}» — скільки вже відкладено цього місяця і скільки ще до цілі.`,
+	'',
+	'<b>Країна й валюта</b>',
+	`«${ACTIONS.country.label}» або <code>країна Польща</code> — у поїздці: записи й звіти тільки цієї країни, у її валюті. Повернувся — <code>країна Україна</code>.`,
 	'',
 	'<b>Наставник</b>',
 	`«${ACTIONS.advice.label}» — як іде місяць, чи вистачає доходів на ціль і скільки можна витрачати.`,
@@ -334,9 +398,9 @@ export function commandsText(): string {
 export const MAIN_TEXT = '👌 Головні кнопки — внизу. Або просто напиши: <code>250 продукти</code>';
 
 export const NOT_LINKED = [
-	'👋 Привіт! Це <b>Monio</b> — облік доходів і витрат.',
+	'👋 Привіт! Це <b>FinTrack</b> — облік доходів і витрат.',
 	'',
-	"Щоб записувати витрати, прив'яжи акаунт: відкрий Monio → <b>Настройки</b> → <b>Telegram-бот</b> → «Подключить Telegram» і перейди за посиланням."
+	"Щоб записувати витрати, прив'яжи акаунт: відкрий FinTrack → <b>Настройки</b> → <b>Telegram-бот</b> → «Подключить Telegram» і перейди за посиланням."
 ].join('\n');
 
 export const LINKED = `✅ <b>Готово, акаунт прив'язано!</b>\n\n${HELP}`;
@@ -349,24 +413,24 @@ export function newLinkAlert(who: { firstName: string | null; username: string |
 		.filter(Boolean)
 		.join(' ');
 	return [
-		"🔐 <b>До твого Monio під'єднали ще один Telegram</b>",
+		"🔐 <b>До твого FinTrack під'єднали ще один Telegram</b>",
 		name ? `Хто: ${name}` : '',
 		'',
-		"Якщо це не ти — відкрий Monio → Настройки → Telegram-бот, відв'яжи його й зміни пароль у розділі «Вход и безопасность»."
+		"Якщо це не ти — відкрий FinTrack → Настройки → Telegram-бот, відв'яжи його й зміни пароль у розділі «Вход и безопасность»."
 	]
 		.filter((l, i) => l || i === 2)
 		.join('\n');
 }
 
 export const LINK_EXPIRED =
-	'⛔ Посилання застаріло або вже використане. Отримай нове: Monio → Настройки → Telegram-бот.';
+	'⛔ Посилання застаріло або вже використане. Отримай нове: FinTrack → Настройки → Telegram-бот.';
 
 export const NO_AMOUNT = `🤔 Не знайшов суму. Напиши, наприклад: <code>250 продукти</code> або <code>+30000 зарплата</code>.\nУсі команди — кнопка «${commands.label}».`;
 
-export const NO_ACCOUNTS = '💳 Немає жодного активного рахунку — створи його в Monio → Счета.';
+export const NO_ACCOUNTS = '💳 Немає жодного активного рахунку — створи його в FinTrack → Счета.';
 
 export const ONLY_TEXT =
-	'Я розумію тільки текст: напиши суму й на що, наприклад <code>250 продукти</code>';
+	'Я розумію текст і голосові: напиши або скажи суму й на що, наприклад <code>250 продукти</code>';
 
 export const UNKNOWN_COMMAND = `🤔 Не знаю такої команди. Усі команди — кнопка «${commands.label}».`;
 
@@ -375,6 +439,12 @@ export const FAILED = '⚠️ Щось пішло не так — спробуй
 /** Короткие надписи и ответы на нажатия (bot.ts). */
 export const T = {
 	keyboardUpdated: '✨ Оновив кнопки внизу.',
+	voiceTooLong: (max: number) =>
+		`🎙 Голосове задовге — до ${max} секунд. Скажи коротко: суму й на що.`,
+	voiceEmpty: '🎙 Не розчув — спробуй ще раз, трохи ближче до мікрофона.',
+	voiceFailed: '⚠️ Не вдалося розпізнати голосове — спробуй ще раз або напиши текстом.',
+	voiceNoAmount: (heard: string) =>
+		`${heardLine(heard)}\n\n🤔 Не почув суми. Скажи, наприклад: «кава шістдесят п'ять» або «таксі сто вісімдесят».`,
 	cancel: '✕ Скасувати',
 	cancelled: 'Скасовано',
 	otherCategory: '‹ Інша категорія',
@@ -417,7 +487,9 @@ export const T = {
 	futureDay: 'Цей день ще не настав',
 	futureMonth: 'Цей місяць ще не настав',
 	futureWeek: 'Цей тиждень ще не настав',
-	noSourceAccount: 'Немає рахунку, з якого відкласти: додай картку чи готівку в Monio → Счета.',
+	unknownCountry:
+		'🤔 Не знайшов такої країни. Напиши, наприклад: <code>країна Польща</code> або <code>страна Германия</code>',
+	noSourceAccount: 'Немає рахунку, з якого відкласти: додай картку чи готівку в FinTrack → Счета.',
 	newer: '‹ Новіші',
 	older: 'Старіші ›',
 	staleButton: 'Кнопка застаріла — відкрий розділ заново',

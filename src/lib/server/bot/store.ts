@@ -10,10 +10,12 @@ import type { Prisma, PrismaClient } from '../prisma/client.ts';
 import type { AdvisorSource, MonthCell, UsdRates } from '../../advisor.ts';
 import { initializeUser } from '../finance/defaults.ts';
 import { usdRates } from '../rates.ts';
+import type { Ledger } from '../../countries.ts';
 import {
 	accountBalances,
 	cellsByMonth,
 	firstTxAt,
+	inLedger,
 	savedByMonth,
 	totalsByCategory,
 	totalsByType,
@@ -48,8 +50,11 @@ export type Account = {
 export type Tx = {
 	id: string;
 	type: TxType;
-	/** копейки, всегда > 0 */
+	/** сотые доли валюты записи, всегда > 0 */
 	amount: number;
+	/** страна (ISO 3166) и валюта (ISO 4217) записи — в этой валюте и показываем сумму */
+	country: string;
+	currency: string;
 	occurredAt: Date;
 	note: string | null;
 	category: Category | null;
@@ -69,6 +74,8 @@ export type Link = {
 	weeklyReport: boolean;
 	/** цель наставника: сколько долларов откладывать в месяц */
 	goalUsd: number;
+	/** страна, в которой сейчас ведётся учёт (ISO 3166): бот видит только её записи */
+	country: string;
 };
 
 /** Кому и что из отчётов пора прислать (рассылка по расписанию). */
@@ -81,6 +88,7 @@ export type Recipient = {
 	lastWeeklyReport: string | null;
 	lastMonthlyReport: string | null;
 	goalUsd: number;
+	country: string;
 };
 
 export type ReportKind = 'weekly' | 'monthly';
@@ -93,6 +101,8 @@ export type NewTx = {
 	accountId: string;
 	categoryId: string | null;
 	note: string | null;
+	/** страна и валюта, где записано, — текущая страна человека */
+	ledger: Ledger;
 };
 
 export type NewTransfer = {
@@ -102,6 +112,7 @@ export type NewTransfer = {
 	accountId: string;
 	toAccountId: string;
 	note: string | null;
+	ledger: Ledger;
 };
 
 export type TxPatch = Partial<{
@@ -138,6 +149,7 @@ export interface BotStore extends AdvisorSource {
 	setDefaultAccount(userId: string, accountId: string): Promise<boolean>;
 	addKeyword(userId: string, categoryId: string, word: string): Promise<void>;
 
+	/** Записать в стране input.ledger — там, где человек сейчас. */
 	createTx(input: NewTx): Promise<Tx>;
 	/** Перевод между своими счетами — так записываем отложенное («нз 1000»). */
 	createTransfer(input: NewTransfer): Promise<Tx>;
@@ -149,23 +161,40 @@ export interface BotStore extends AdvisorSource {
 	deleteTx(userId: string, id: string): Promise<Tx | null>;
 	/** Последняя записанная (по времени создания, а не операции). */
 	lastCreated(userId: string): Promise<Tx | null>;
-	/** Операции за период, по времени. */
-	between(userId: string, range: Range): Promise<Tx[]>;
-	/** Последние по времени операции, с пропуском skip. */
-	recent(userId: string, skip: number, take: number): Promise<Tx[]>;
+	// Дальше — только записи страны ledger, в её валюте: другие страны не видны.
 
-	totals(userId: string, range: Range): Promise<{ income: number; expense: number }>;
+	/** Операции за период, по времени. */
+	between(userId: string, range: Range, ledger: Ledger): Promise<Tx[]>;
+	/** Последние по времени операции, с пропуском skip. */
+	recent(userId: string, skip: number, take: number, ledger: Ledger): Promise<Tx[]>;
+
+	totals(
+		userId: string,
+		range: Range,
+		ledger: Ledger
+	): Promise<{ income: number; expense: number }>;
 	/** categoryId → расходы за период; ключ null — без категории. */
-	spentByCategory(userId: string, range: Range): Promise<Map<string | null, number>>;
-	balances(userId: string): Promise<Map<string, number>>;
+	spentByCategory(
+		userId: string,
+		range: Range,
+		ledger: Ledger
+	): Promise<Map<string | null, number>>;
+	balances(userId: string, ledger: Ledger): Promise<Map<string, number>>;
 	/** Доходы и расходы по месяцам и категориям — для наставника. */
-	monthCells(userId: string, tz: string, range: Range): Promise<MonthCell[]>;
+	monthCells(userId: string, tz: string, range: Range, ledger: Ledger): Promise<MonthCell[]>;
 	/** Отложено по месяцам: переводы на «Накопления» минус обратно. */
-	savedByMonth(userId: string, tz: string, range: Range): Promise<Map<string, number>>;
-	/** Самая ранняя операция — начало учёта. */
-	firstTxAt(userId: string): Promise<Date | null>;
-	/** Курс доллара НБУ (в тестах — постоянный). */
-	usdRates(now: Date): Promise<UsdRates>;
+	savedByMonth(
+		userId: string,
+		tz: string,
+		range: Range,
+		ledger: Ledger
+	): Promise<Map<string, number>>;
+	/** Самая ранняя операция в этой стране — начало учёта. */
+	firstTxAt(userId: string, ledger: Ledger): Promise<Date | null>;
+	/** Сколько валюты currency за $1 (в тестах — постоянный курс). */
+	usdRates(now: Date, currency: string): Promise<UsdRates>;
+	/** Сменить страну, в которой ведётся учёт, и часовой пояс вместе с ней. */
+	setCountry(userId: string, country: string, tz: string): Promise<void>;
 
 	/** Включить или выключить отчёт по воскресеньям. */
 	setWeeklyReport(userId: string, on: boolean): Promise<void>;
@@ -230,6 +259,14 @@ export function withLinkCache(store: BotStore, ttlMs = LINK_CACHE_MS): BotStore 
 		async setWeeklyReport(userId, on) {
 			await store.setWeeklyReport(userId, on);
 			for (const hit of cache.values()) if (hit.link.userId === userId) hit.link.weeklyReport = on;
+		},
+		async setCountry(userId, country, tz) {
+			await store.setCountry(userId, country, tz);
+			for (const hit of cache.values()) {
+				if (hit.link.userId !== userId) continue;
+				hit.link.country = country;
+				hit.link.tz = tz;
+			}
 		}
 	};
 }
@@ -260,6 +297,8 @@ const TX_FIELDS = {
 	id: true,
 	type: true,
 	amount: true,
+	country: true,
+	currency: true,
 	occurredAt: true,
 	note: true,
 	category: { select: CATEGORY_FIELDS },
@@ -289,7 +328,8 @@ export function prismaStore(db: PrismaClient): BotStore {
 							timezone: true,
 							initializedAt: true,
 							weeklyReport: true,
-							goalUsd: true
+							goalUsd: true,
+							country: true
 						}
 					}
 				}
@@ -304,7 +344,8 @@ export function prismaStore(db: PrismaClient): BotStore {
 				pendingEdit: link.pendingEdit,
 				pendingAt: link.pendingAt,
 				weeklyReport: link.user.weeklyReport,
-				goalUsd: link.user.goalUsd
+				goalUsd: link.user.goalUsd,
+				country: link.user.country
 			};
 		},
 
@@ -375,12 +416,21 @@ export function prismaStore(db: PrismaClient): BotStore {
 			});
 		},
 
-		createTx: (input) =>
-			db.transaction.create({ data: { ...input, source: 'TELEGRAM' }, select: TX_FIELDS }),
-
-		createTransfer: (input) =>
+		createTx: ({ ledger, ...input }) =>
 			db.transaction.create({
-				data: { ...input, type: 'TRANSFER', categoryId: null, source: 'TELEGRAM' },
+				data: { ...input, ...inLedger(ledger), source: 'TELEGRAM' },
+				select: TX_FIELDS
+			}),
+
+		createTransfer: ({ ledger, ...input }) =>
+			db.transaction.create({
+				data: {
+					...input,
+					...inLedger(ledger),
+					type: 'TRANSFER',
+					categoryId: null,
+					source: 'TELEGRAM'
+				},
 				select: TX_FIELDS
 			}),
 
@@ -423,29 +473,34 @@ export function prismaStore(db: PrismaClient): BotStore {
 				select: TX_FIELDS
 			}),
 
-		between: (userId, range) =>
+		between: (userId, range, ledger) =>
 			db.transaction.findMany({
-				where: { userId, occurredAt: { gte: range.start, lt: range.end } },
+				where: { userId, ...inLedger(ledger), occurredAt: { gte: range.start, lt: range.end } },
 				orderBy: { occurredAt: 'asc' },
 				select: TX_FIELDS
 			}),
 
-		recent: (userId, skip, take) =>
+		recent: (userId, skip, take, ledger) =>
 			db.transaction.findMany({
-				where: { userId },
+				where: { userId, ...inLedger(ledger) },
 				orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
 				skip,
 				take,
 				select: TX_FIELDS
 			}),
 
-		totals: (userId, range) => totalsByType(db, userId, range),
-		spentByCategory: (userId, range) => totalsByCategory(db, userId, range, 'EXPENSE'),
-		balances: (userId) => accountBalances(db, userId),
-		monthCells: (userId, tz, range) => cellsByMonth(db, userId, tz, range),
-		savedByMonth: (userId, tz, range) => savedByMonth(db, userId, tz, range),
-		firstTxAt: (userId) => firstTxAt(db, userId),
-		usdRates: (now) => usdRates(now),
+		totals: (userId, range, ledger) => totalsByType(db, userId, range, ledger),
+		spentByCategory: (userId, range, ledger) =>
+			totalsByCategory(db, userId, range, 'EXPENSE', ledger),
+		balances: (userId, ledger) => accountBalances(db, userId, ledger),
+		monthCells: (userId, tz, range, ledger) => cellsByMonth(db, userId, tz, range, ledger),
+		savedByMonth: (userId, tz, range, ledger) => savedByMonth(db, userId, tz, range, ledger),
+		firstTxAt: (userId, ledger) => firstTxAt(db, userId, ledger),
+		usdRates: (now, currency) => usdRates(now, currency),
+
+		async setCountry(userId, country, tz) {
+			await db.user.update({ where: { id: userId }, data: { country, timezone: tz } });
+		},
 
 		async setWeeklyReport(userId, on) {
 			await db.user.update({ where: { id: userId }, data: { weeklyReport: on } });
@@ -462,6 +517,7 @@ export function prismaStore(db: PrismaClient): BotStore {
 					lastWeeklyReport: true,
 					lastMonthlyReport: true,
 					goalUsd: true,
+					country: true,
 					telegramLinks: { select: { telegramId: true }, orderBy: { createdAt: 'asc' } }
 				}
 			});
@@ -473,7 +529,8 @@ export function prismaStore(db: PrismaClient): BotStore {
 				monthlyReport: u.monthlyReport,
 				lastWeeklyReport: u.lastWeeklyReport,
 				lastMonthlyReport: u.lastMonthlyReport,
-				goalUsd: u.goalUsd
+				goalUsd: u.goalUsd,
+				country: u.country
 			}));
 		},
 

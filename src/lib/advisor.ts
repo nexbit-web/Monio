@@ -31,6 +31,7 @@ import {
 	shiftMonth,
 	zonedParts
 } from './date.ts';
+import type { Ledger } from './countries.ts';
 
 export type Kind = 'EXPENSE' | 'INCOME';
 export type AccountType = 'CARD' | 'CASH' | 'SAVINGS' | 'OTHER';
@@ -45,11 +46,11 @@ export type AdvisorCategory = {
 /** Сумма операций одного типа одной категории за месяц («2026-11»). */
 export type MonthCell = { month: string; type: Kind; categoryId: string | null; total: number };
 
-/** Курс доллара НБУ, ₴ за $1. */
+/** Сколько валюты страны за $1 (для гривны — курс НБУ). */
 export type UsdRates = {
 	/** последний курс */
 	current: number;
-	/** на какой день («2026-11-17»); null — НБУ недоступен, курс примерный */
+	/** на какой день («2026-11-17»); null — курс недоступен, он примерный */
 	date: string | null;
 	/** курс на последний день месяца: «2026-10» → 45.53 */
 	monthEnd: Record<string, number>;
@@ -69,6 +70,8 @@ export type AdvisorInput = {
 	/** цель: сколько долларов откладывать в месяц */
 	goalUsd: number;
 	rates: UsdRates;
+	/** валюта страны, в которой ведётся учёт; суммы — в её сотых долях */
+	currency?: string;
 };
 
 // ── Правила ─────────────────────────────────────────────────────────────
@@ -180,6 +183,8 @@ export type GoalMonth = {
 };
 
 export type Advice = {
+	/** валюта страны, в которой ведётся учёт */
+	currency: string;
 	/** history — по полным месяцам; estimate — оценка по первым дням; none — данных мало */
 	mode: 'history' | 'estimate' | 'none';
 	/** полных месяцев в расчёте */
@@ -462,6 +467,7 @@ export function analyze(input: AdvisorInput): Advice {
 	}
 
 	return {
+		currency: input.currency ?? 'UAH',
 		mode,
 		months: fullMonths.length,
 		days,
@@ -495,16 +501,23 @@ export function analyze(input: AdvisorInput): Advice {
 /** Откуда наставник берёт данные — у бота и CRM это одно хранилище (bot/store.ts). */
 export interface AdvisorSource {
 	categories(userId: string, withArchived?: boolean): Promise<AdvisorCategory[]>;
-	monthCells(userId: string, tz: string, range: { start: Date; end: Date }): Promise<MonthCell[]>;
+	/** только записи страны ledger — в её валюте */
+	monthCells(
+		userId: string,
+		tz: string,
+		range: { start: Date; end: Date },
+		ledger: Ledger
+	): Promise<MonthCell[]>;
 	/** отложено по месяцам: переводы на счета «Накопления» минус обратно */
 	savedByMonth(
 		userId: string,
 		tz: string,
-		range: { start: Date; end: Date }
+		range: { start: Date; end: Date },
+		ledger: Ledger
 	): Promise<Map<string, number>>;
-	firstTxAt(userId: string): Promise<Date | null>;
-	/** курс доллара НБУ */
-	usdRates(now: Date): Promise<UsdRates>;
+	firstTxAt(userId: string, ledger: Ledger): Promise<Date | null>;
+	/** сколько валюты currency за $1 (server/rates.ts) */
+	usdRates(now: Date, currency: string): Promise<UsdRates>;
 }
 
 /** Диапазон, который нужен наставнику: HISTORY_MONTHS прошлых месяцев и текущий. */
@@ -516,19 +529,24 @@ export function advisorRange(now: Date, tz: string): { start: Date; end: Date } 
 	};
 }
 
-/** Всё для совета — пятью параллельными запросами. */
+/**
+ * Всё для совета — пятью параллельными запросами. Наставник смотрит только на
+ * страну, в которой сейчас ведётся учёт (ledger): её доходы, расходы, отложенное
+ * и цель $100 в её валюте.
+ */
 export async function loadAdvice(
 	source: AdvisorSource,
-	user: { id: string; tz: string; goalUsd: number },
+	user: { id: string; tz: string; goalUsd: number; ledger: Ledger },
 	now = new Date()
 ): Promise<Advice> {
 	const range = advisorRange(now, user.tz);
+	const { ledger } = user;
 	const [cells, saved, categories, firstTxAt, rates] = await Promise.all([
-		source.monthCells(user.id, user.tz, range),
-		source.savedByMonth(user.id, user.tz, range),
+		source.monthCells(user.id, user.tz, range, ledger),
+		source.savedByMonth(user.id, user.tz, range, ledger),
 		source.categories(user.id, true),
-		source.firstTxAt(user.id),
-		source.usdRates(now)
+		source.firstTxAt(user.id, ledger),
+		source.usdRates(now, ledger.currency)
 	]);
 	return analyze({
 		now,
@@ -538,6 +556,7 @@ export async function loadAdvice(
 		categories,
 		firstTxAt,
 		goalUsd: user.goalUsd,
-		rates
+		rates,
+		currency: ledger.currency
 	});
 }

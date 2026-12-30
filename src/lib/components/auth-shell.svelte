@@ -2,7 +2,6 @@
 	/** Вход и регистрация как в CRM: карточка по центру на приглушённом фоне. */
 	import type { Snippet } from 'svelte';
 	import * as Card from '$lib/components/ui/card';
-	import Mascot from './mascot.svelte';
 
 	let {
 		title,
@@ -16,10 +15,7 @@
 	<div class="w-full max-w-sm">
 		<Card.Root>
 			<Card.Header>
-				<div class="mb-1 flex items-center gap-2.5">
-					<Mascot size={40} />
-					<span class="text-2xl font-semibold tracking-tight">Monio</span>
-				</div>
+				<p class="mb-1 text-2xl font-semibold tracking-tight">FinTrack</p>
 				<Card.Title>{title}</Card.Title>
 				<Card.Description>{subtitle}</Card.Description>
 			</Card.Header>

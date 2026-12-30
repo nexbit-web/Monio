@@ -8,12 +8,13 @@
 import type { Reason } from './advisor.ts';
 import { formatMoney } from './money.ts';
 
-const money = (kop: number) => formatMoney(kop);
+const moneyIn = (code: string) => (kop: number) => formatMoney(kop, { code });
 /** «$100», «$1 250» */
 export const usd = (n: number) => `$${Math.max(0, Math.round(n)).toLocaleString('ru-RU')}`;
 
-/** Почему цель месяца не выполнена — одна строка. */
-export function reasonRu(r: Reason): string {
+/** Почему цель месяца не выполнена — одна строка; суммы — в валюте страны code. */
+export function reasonRu(r: Reason, code = 'UAH'): string {
+	const money = moneyIn(code);
 	switch (r.id) {
 		case 'not-saved':
 			return `Деньги были: к концу месяца осталось свободных **${money(r.free)}**, но их не отложили.`;

@@ -15,12 +15,15 @@ import {
 	shiftMonth,
 	zonedParts
 } from '$lib/date';
+import { ledgerOf } from '$lib/countries';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = locals.user!;
 	const tz = user.timezone;
 	const now = new Date();
+	// только записи страны, в которой сейчас ведётся учёт
+	const ledger = ledgerOf(user.country);
 	const thisMonth = currentMonthKey(tz);
 	const m = url.searchParams.get('m');
 	const month = isMonthKey(m) && m <= thisMonth ? m : thisMonth;
@@ -53,21 +56,26 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		recent,
 		advice
 	] = await Promise.all([
-		totalsByType(db, user.id, range),
-		totalsByType(db, user.id, prevComparable),
-		totalsByCategory(db, user.id, range, 'EXPENSE'),
-		totalsByCategory(db, user.id, prevRange, 'EXPENSE'),
-		totalsByCategory(db, user.id, range, 'INCOME'),
-		expenseByDay(db, user.id, tz, range),
-		expenseByDay(db, user.id, tz, prevRange),
-		accountBalances(db, user.id),
+		totalsByType(db, user.id, range, ledger),
+		totalsByType(db, user.id, prevComparable, ledger),
+		totalsByCategory(db, user.id, range, 'EXPENSE', ledger),
+		totalsByCategory(db, user.id, prevRange, 'EXPENSE', ledger),
+		totalsByCategory(db, user.id, range, 'INCOME', ledger),
+		expenseByDay(db, user.id, tz, range, ledger),
+		expenseByDay(db, user.id, tz, prevRange, ledger),
+		accountBalances(db, user.id, ledger),
 		db.category.findMany({ where: { userId: user.id } }),
 		db.account.findMany({
 			where: { userId: user.id, archived: false },
 			orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
 		}),
 		db.transaction.findMany({
-			where: { userId: user.id, occurredAt: { gte: range.start, lt: range.end } },
+			where: {
+				userId: user.id,
+				country: ledger.country,
+				currency: ledger.currency,
+				occurredAt: { gte: range.start, lt: range.end }
+			},
 			include: {
 				category: { select: { id: true, name: true, icon: true } },
 				account: { select: { id: true, name: true, icon: true } },
@@ -77,7 +85,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			take: 7
 		}),
 		// наставник — только для текущего месяца: «сколько можно тратить в день»
-		isCurrent ? loadAdvice(prismaStore(db), { id: user.id, tz, goalUsd: user.goalUsd }, now) : null
+		isCurrent
+			? loadAdvice(prismaStore(db), { id: user.id, tz, goalUsd: user.goalUsd, ledger }, now).catch(
+					(err) => {
+						// курса валюты нет — обзор без полоски наставника, но не падает
+						console.error('[overview] наставник:', err);
+						return null;
+					}
+				)
+			: null
 	]);
 
 	const catById = new Map(categories.map((c) => [c.id, c]));

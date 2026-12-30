@@ -18,6 +18,75 @@ export const TIMEZONES = [
 	{ id: 'America/New_York', label: 'Нью-Йорк (UTC−5/−4)' }
 ] as const;
 
+/** Русские названия городов для частых поясов; остальные — как в имени пояса. */
+const ZONE_CITY: Record<string, string> = {
+	'Europe/Kyiv': 'Киев',
+	'Europe/Warsaw': 'Варшава',
+	'Europe/Berlin': 'Берлин',
+	'Europe/London': 'Лондон',
+	'Europe/Moscow': 'Москва',
+	'Europe/Minsk': 'Минск',
+	'Europe/Prague': 'Прага',
+	'Europe/Vienna': 'Вена',
+	'Europe/Paris': 'Париж',
+	'Europe/Madrid': 'Мадрид',
+	'Europe/Rome': 'Рим',
+	'Europe/Lisbon': 'Лиссабон',
+	'Europe/Amsterdam': 'Амстердам',
+	'Europe/Brussels': 'Брюссель',
+	'Europe/Bucharest': 'Бухарест',
+	'Europe/Chisinau': 'Кишинёв',
+	'Europe/Sofia': 'София',
+	'Europe/Budapest': 'Будапешт',
+	'Europe/Bratislava': 'Братислава',
+	'Europe/Vilnius': 'Вильнюс',
+	'Europe/Riga': 'Рига',
+	'Europe/Tallinn': 'Таллин',
+	'Europe/Helsinki': 'Хельсинки',
+	'Europe/Stockholm': 'Стокгольм',
+	'Europe/Oslo': 'Осло',
+	'Europe/Copenhagen': 'Копенгаген',
+	'Europe/Zurich': 'Цюрих',
+	'Europe/Athens': 'Афины',
+	'Europe/Istanbul': 'Стамбул',
+	'Asia/Tbilisi': 'Тбилиси',
+	'Asia/Yerevan': 'Ереван',
+	'Asia/Baku': 'Баку',
+	'Asia/Almaty': 'Алматы',
+	'Asia/Tashkent': 'Ташкент',
+	'Asia/Dubai': 'Дубай',
+	'Asia/Jerusalem': 'Иерусалим',
+	'Asia/Bangkok': 'Бангкок',
+	'Asia/Tokyo': 'Токио',
+	'Asia/Shanghai': 'Шанхай',
+	'America/New_York': 'Нью-Йорк',
+	'America/Chicago': 'Чикаго',
+	'America/Denver': 'Денвер',
+	'America/Los_Angeles': 'Лос-Анджелес',
+	'America/Toronto': 'Торонто',
+	'America/Vancouver': 'Ванкувер'
+};
+
+/** Смещение от UTC сейчас: «UTC+2», «UTC−5», «UTC+5:30». */
+export function utcOffset(tz: string, now = new Date()): string {
+	try {
+		const name =
+			new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' })
+				.formatToParts(now)
+				.find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
+		const offset = name.replace('GMT', '').replace('-', '−');
+		return `UTC${offset || '+0'}`;
+	} catch {
+		return 'UTC';
+	}
+}
+
+/** «Варшава (UTC+1)», «Los Angeles (UTC−8)». */
+export function timezoneLabel(tz: string, now = new Date()): string {
+	const city = ZONE_CITY[tz] ?? tz.split('/').pop()!.replace(/_/g, ' ');
+	return `${city} (${utcOffset(tz, now)})`;
+}
+
 export function isTimezone(tz: string): boolean {
 	try {
 		new Intl.DateTimeFormat('en-US', { timeZone: tz });

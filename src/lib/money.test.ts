@@ -16,7 +16,7 @@ describe('formatMoney', () => {
 	});
 
 	it('без знака валюты и со знаком плюс', () => {
-		expect(formatMoney(25000, { currency: false })).toBe('250');
+		expect(formatMoney(25000, { symbol: false })).toBe('250');
 		expect(formatMoney(0, { sign: true })).toBe('0 ₴');
 		expect(formatMoney(-100, { sign: true })).toBe('−1 ₴');
 	});

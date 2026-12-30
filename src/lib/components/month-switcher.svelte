@@ -26,6 +26,7 @@
 		class={arrow}
 		aria-label="Предыдущий месяц"
 		data-sveltekit-noscroll
+		data-spin
 	>
 		<ChevronLeft size={15} />
 	</a>
@@ -33,7 +34,13 @@
 		{monthTitle(month)}
 	</span>
 	{#if next <= current}
-		<a href={href(next)} class={arrow} aria-label="Следующий месяц" data-sveltekit-noscroll>
+		<a
+			href={href(next)}
+			class={arrow}
+			aria-label="Следующий месяц"
+			data-sveltekit-noscroll
+			data-spin
+		>
 			<ChevronRight size={15} />
 		</a>
 	{:else}
