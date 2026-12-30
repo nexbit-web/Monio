@@ -78,10 +78,15 @@ export type CardExtra = {
 	footer?: string;
 	/** запись из голосового — что бот услышал, строкой над карточкой */
 	heard?: string;
+	/** оплата Apple Pay — строкой над карточкой */
+	applePay?: boolean;
 };
 
 /** «🎙 «Купив продукти на 250 гривень»» — что бот услышал в голосовом. */
 export const heardLine = (heard: string) => `🎙 <i>«${esc(heard)}»</i>`;
+
+/** Над карточкой оплаты телефоном. */
+export const APPLE_PAY_LINE = '📲 <i>Оплата Apple Pay</i>';
 
 export function cardText(tx: Tx, tz: string, extra: CardExtra = {}): string {
 	const mark = tx.type !== 'TRANSFER' && !tx.category ? '❓' : '✅';
@@ -92,6 +97,7 @@ export function cardText(tx: Tx, tz: string, extra: CardExtra = {}): string {
 
 	const lines = [head, `${iconed(tx.account)} · ${formatWhen(tx.occurredAt, tz)}`];
 	if (extra.heard) lines.unshift(heardLine(extra.heard), '');
+	if (extra.applePay) lines.unshift(APPLE_PAY_LINE, '');
 	if (tx.note) lines.push(`📝 ${esc(tx.note)}`);
 
 	const category = tx.category;

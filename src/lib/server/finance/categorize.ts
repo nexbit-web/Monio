@@ -141,6 +141,9 @@ function keywordScore(toks: string[], c: Matchable): number {
 
 const bestScore = (text: string, c: Matchable) => keywordScore(tokens(text), c);
 
+/** Сила совпадения только по словам-подсказкам категории (без словаря товаров). */
+export const keywordMatch = (toks: string[], c: Matchable) => keywordScore(toks, c);
+
 // ── Словарь товаров ─────────────────────────────────────────────────────
 
 type GoodsEntry = { group: string; weight: number; priority: boolean };
@@ -183,7 +186,7 @@ export function goodsOf(token: string): GoodsEntry | null {
 }
 
 /** Группы словаря, к которым относится категория: по значку, а если он свой — по названию. */
-function groupsOf(c: Matchable): Set<string> {
+export function groupsOf(c: Matchable): Set<string> {
 	const key = iconKey(c.icon);
 	const byIcon = Object.entries(GOODS).filter(([, g]) => g.icons.includes(key));
 	if (byIcon.length) return new Set(byIcon.map(([name]) => name));

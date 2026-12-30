@@ -103,6 +103,10 @@ export type NewTx = {
 	note: string | null;
 	/** страна и валюта, где записано, — текущая страна человека */
 	ledger: Ledger;
+	/** откуда запись; по умолчанию — Telegram */
+	source?: 'TELEGRAM' | 'APPLE_PAY';
+	/** ID операции с телефона: второй раз ту же не запишем */
+	externalId?: string;
 };
 
 export type NewTransfer = {
@@ -161,6 +165,10 @@ export interface BotStore extends AdvisorSource {
 	deleteTx(userId: string, id: string): Promise<Tx | null>;
 	/** Последняя записанная (по времени создания, а не операции). */
 	lastCreated(userId: string): Promise<Tx | null>;
+	/** Запись с ID операции с телефона (Apple Pay); null — такой ещё нет. */
+	txByExternalId(userId: string, externalId: string): Promise<Tx | null>;
+	/** Страна последней записи в валюте currency; null — в ней ещё не записывал. */
+	lastCountryWith(userId: string, currency: string): Promise<string | null>;
 	// Дальше — только записи страны ledger, в её валюте: другие страны не видны.
 
 	/** Операции за период, по времени. */
@@ -416,9 +424,9 @@ export function prismaStore(db: PrismaClient): BotStore {
 			});
 		},
 
-		createTx: ({ ledger, ...input }) =>
+		createTx: ({ ledger, source = 'TELEGRAM', ...input }) =>
 			db.transaction.create({
-				data: { ...input, ...inLedger(ledger), source: 'TELEGRAM' },
+				data: { ...input, ...inLedger(ledger), source },
 				select: TX_FIELDS
 			}),
 
@@ -472,6 +480,21 @@ export function prismaStore(db: PrismaClient): BotStore {
 				orderBy: { createdAt: 'desc' },
 				select: TX_FIELDS
 			}),
+
+		txByExternalId: (userId, externalId) =>
+			db.transaction.findUnique({
+				where: { userId_externalId: { userId, externalId } },
+				select: TX_FIELDS
+			}),
+
+		async lastCountryWith(userId, currency) {
+			const row = await db.transaction.findFirst({
+				where: { userId, currency },
+				orderBy: { occurredAt: 'desc' },
+				select: { country: true }
+			});
+			return row?.country ?? null;
+		},
 
 		between: (userId, range, ledger) =>
 			db.transaction.findMany({

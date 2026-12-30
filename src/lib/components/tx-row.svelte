@@ -4,6 +4,7 @@
 	import { cn } from '$lib/utils';
 	import FinIcon from './fin-icon.svelte';
 	import TelegramLogo from './telegram-logo.svelte';
+	import SmartphoneNfc from '@lucide/svelte/icons/smartphone-nfc';
 	import { useMoney } from '$lib/money-context';
 
 	type Ref = { id: string; name: string; icon: string } | null;
@@ -19,7 +20,7 @@
 			amount: number;
 			occurredAt: Date;
 			note: string | null;
-			source?: 'WEB' | 'TELEGRAM';
+			source?: 'WEB' | 'TELEGRAM' | 'APPLE_PAY';
 			category: Ref;
 			account: Ref;
 			toAccount: Ref;
@@ -58,6 +59,10 @@
 			</span>
 			{#if tx.source === 'TELEGRAM'}
 				<span class="shrink-0" title="Записано через Telegram"><TelegramLogo size={13} /></span>
+			{:else if tx.source === 'APPLE_PAY'}
+				<span class="shrink-0 text-muted-foreground" title="Оплата Apple Pay"
+					><SmartphoneNfc size={13} /></span
+				>
 			{/if}
 		</span>
 		<span class="block truncate text-xs text-muted-foreground">

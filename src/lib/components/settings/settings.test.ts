@@ -8,6 +8,7 @@ import Region from './region.svelte';
 import Security from './security.svelte';
 import Telegram from './telegram.svelte';
 import Advisor from './advisor.svelte';
+import ApplePay from './apple-pay.svelte';
 
 const DATA: SettingsData = {
 	profile: { name: 'Аня', email: 'anya@example.com' },
@@ -25,7 +26,8 @@ const DATA: SettingsData = {
 				createdAt: '2026-11-01T10:00:00.000Z'
 			}
 		]
-	}
+	},
+	applePay: { since: null, lastAt: null }
 };
 
 const html = (page: Component<{ data: SettingsData }>, data = DATA) =>
@@ -38,6 +40,25 @@ describe('страницы окна настроек', () => {
 		expect(html(Security)).toContain('action="/settings?/security"');
 		expect(html(Advisor)).toContain('action="/settings?/reports"');
 		expect(html(Telegram)).toContain('action="/settings?/telegramUnlink"');
+		expect(html(ApplePay)).toContain('action="/settings?/applePayToken"');
+	});
+
+	it('Apple Pay: не подключено — выпустить токен; подключено — дата и отключение', () => {
+		const off = html(ApplePay);
+		expect(off).toContain('Не подключено.');
+		expect(off).toContain('Выпустить токен');
+		expect(off).not.toContain('applePayRevoke');
+
+		const on = html(ApplePay, {
+			...DATA,
+			applePay: { since: '2026-12-01T10:00:00.000Z', lastAt: null }
+		});
+		expect(on).toContain('Подключено');
+		expect(on).toContain('токен от 1 декабря');
+		expect(on).toContain('оплат пока не было');
+		expect(on).toContain('Выпустить новый токен');
+		expect(on).toContain('action="/settings?/applePayRevoke"');
+		expect(on).toContain('href="/help#apple-pay"');
 	});
 
 	it('страна и время: выбранная страна и её пояс', () => {

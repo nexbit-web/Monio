@@ -79,7 +79,9 @@
 		return out;
 	});
 
-	const hasExtraFilters = $derived(!!(f.category || f.account || f.q || f.from || f.to));
+	const hasExtraFilters = $derived(
+		!!(f.category || f.account || f.source || f.q || f.from || f.to)
+	);
 	let showFilters = $state(false);
 
 	const submitOnChange = (e: Event) => (e.currentTarget as HTMLSelectElement).form?.requestSubmit();
@@ -142,7 +144,7 @@
 	</button>
 	{#if hasExtraFilters}
 		<a
-			href={withParams({ cat: null, acc: null, q: null, from: null, to: null })}
+			href={withParams({ cat: null, acc: null, src: null, q: null, from: null, to: null })}
 			class="text-[12px] text-muted-foreground hover:text-foreground"
 		>
 			Сбросить
@@ -154,7 +156,7 @@
 	<!-- обычная GET-форма: работает и без JS -->
 	<form
 		method="GET"
-		class="mt-2 grid gap-2 rounded-[12px] border bg-block p-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto_auto_1.4fr]"
+		class="mt-2 grid gap-2 rounded-[12px] border bg-block p-2.5 sm:grid-cols-3 lg:grid-cols-[1fr_1fr_0.8fr_auto_auto_1.4fr]"
 		data-sveltekit-keepfocus
 	>
 		{#if f.month}<input type="hidden" name="m" value={f.month} />{/if}
@@ -185,6 +187,13 @@
 			{#each data.allAccounts as a (a.id)}
 				<option value={a.id}>{a.name}{a.archived ? ' (архив)' : ''}</option>
 			{/each}
+		</NativeSelect>
+
+		<NativeSelect name="src" value={f.source ?? ''} onchange={submitOnChange} aria-label="Источник">
+			<option value="">Все источники</option>
+			<option value="WEB">Вручную</option>
+			<option value="TELEGRAM">Telegram</option>
+			<option value="APPLE_PAY">Apple Pay</option>
 		</NativeSelect>
 
 		<Input type="date" name="from" value={f.from ?? ''} aria-label="С даты" class="sm:w-auto" />

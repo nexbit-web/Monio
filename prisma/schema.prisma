@@ -34,6 +34,8 @@ enum AccountType {
 enum TxSource {
   WEB
   TELEGRAM
+  /// Оплата телефоном: команда на iPhone присылает её на /api/transactions
+  APPLE_PAY
 }
 
 model User {
@@ -61,6 +63,11 @@ model User {
   /// Страна, в которой сейчас ведётся учёт (ISO 3166, «UA»): сайт и бот
   /// показывают только её записи в её валюте
   country           String  @default("UA")
+  /// Токен команд iPhone для /api/transactions. В базе только SHA-256 —
+  /// сам токен показываем один раз; новый токен отменяет прежний
+  apiTokenHash      String?   @unique
+  /// Когда выпущен токен
+  apiTokenAt        DateTime?
 
   sessions      Session[]
   accounts      Account[]
@@ -145,6 +152,9 @@ model Transaction {
   country     String   @default("UA")
   currency    String   @default("UAH")
   source      TxSource @default(WEB)
+  /// ID операции с телефона (Apple Pay): та же операция, присланная ещё раз,
+  /// второй записи не создаёт
+  externalId  String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -153,6 +163,7 @@ model Transaction {
   toAccount Account?  @relation("TxToAccount", fields: [toAccountId], references: [id], onDelete: NoAction)
   category  Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
+  @@unique([userId, externalId])
   @@index([userId, occurredAt])
   @@index([userId, country, currency, occurredAt])
   @@index([userId, categoryId, occurredAt])

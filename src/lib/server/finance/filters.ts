@@ -1,12 +1,12 @@
 import type { Prisma } from '../prisma/client.ts';
-import type { TxType } from '../prisma/enums.ts';
+import type { TxSource, TxType } from '../prisma/enums.ts';
 import { currentMonthKey, dayRange, isDayKey, isMonthKey, monthRange } from '../../date.ts';
 import type { Ledger } from '../../countries.ts';
 
 /**
  * Фильтры списка операций живут в URL, поэтому ссылку на выборку можно сохранить:
  *   ?m=2026-11 | ?m=all | ?from=2026-10-01&to=2026-10-15
- *   &type=EXPENSE &cat=<id>|none &acc=<id> &q=текст
+ *   &type=EXPENSE &cat=<id>|none &acc=<id> &src=APPLE_PAY &q=текст
  */
 export type TxFilters = {
 	/** «2026-11», «all» или null, если задан произвольный период from–to */
@@ -17,10 +17,13 @@ export type TxFilters = {
 	/** id категории, «none» — без категории */
 	category: string | null;
 	account: string | null;
+	/** откуда запись: вручную, Telegram, Apple Pay */
+	source: TxSource | null;
 	q: string;
 };
 
 const TYPES: TxType[] = ['EXPENSE', 'INCOME', 'TRANSFER'];
+const SOURCES: TxSource[] = ['WEB', 'TELEGRAM', 'APPLE_PAY'];
 const ID = /^[a-z0-9]{10,40}$/;
 
 export function parseFilters(params: URLSearchParams, tz: string): TxFilters {
@@ -31,6 +34,7 @@ export function parseFilters(params: URLSearchParams, tz: string): TxFilters {
 	const type = params.get('type') as TxType | null;
 	const cat = params.get('cat');
 	const acc = params.get('acc');
+	const src = params.get('src') as TxSource | null;
 
 	return {
 		month: custom ? null : m === 'all' || isMonthKey(m) ? m : currentMonthKey(tz),
@@ -39,6 +43,7 @@ export function parseFilters(params: URLSearchParams, tz: string): TxFilters {
 		type: type && TYPES.includes(type) ? type : null,
 		category: cat === 'none' || (cat && ID.test(cat)) ? cat : null,
 		account: acc && ID.test(acc) ? acc : null,
+		source: src && SOURCES.includes(src) ? src : null,
 		q: (params.get('q') ?? '').trim().slice(0, 100)
 	};
 }
@@ -69,6 +74,7 @@ export function filtersWhere(
 	if (f.type) where.type = f.type;
 	if (f.category) where.categoryId = f.category === 'none' ? null : f.category;
 	if (f.account) where.OR = [{ accountId: f.account }, { toAccountId: f.account }];
+	if (f.source) where.source = f.source;
 	if (f.q) where.note = { contains: f.q, mode: 'insensitive' };
 
 	return where;
@@ -83,6 +89,7 @@ export function filtersQuery(f: TxFilters, extra: Record<string, string> = {}): 
 	if (f.type) p.set('type', f.type);
 	if (f.category) p.set('cat', f.category);
 	if (f.account) p.set('acc', f.account);
+	if (f.source) p.set('src', f.source);
 	if (f.q) p.set('q', f.q);
 	for (const [k, v] of Object.entries(extra)) p.set(k, v);
 	return p.toString();

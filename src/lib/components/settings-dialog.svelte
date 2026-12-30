@@ -15,11 +15,13 @@
 	import Globe from '@lucide/svelte/icons/globe';
 	import Paintbrush from '@lucide/svelte/icons/paintbrush';
 	import Send from '@lucide/svelte/icons/send';
+	import SmartphoneNfc from '@lucide/svelte/icons/smartphone-nfc';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import Target from '@lucide/svelte/icons/target';
 	import UserRound from '@lucide/svelte/icons/user-round';
 	import X from '@lucide/svelte/icons/x';
 	import Advisor from './settings/advisor.svelte';
+	import ApplePay from './settings/apple-pay.svelte';
 	import Appearance from './settings/appearance.svelte';
 	import Data from './settings/data.svelte';
 	import Profile from './settings/profile.svelte';
@@ -34,6 +36,7 @@
 		appearance: Paintbrush,
 		region: Globe,
 		telegram: Send,
+		applepay: SmartphoneNfc,
 		advisor: Target,
 		security: ShieldCheck,
 		data: Database
@@ -58,7 +61,8 @@
 	>
 		<Dialog.Title class="sr-only">Настройки</Dialog.Title>
 		<Dialog.Description class="sr-only">
-			Профиль, внешний вид, страна и время, Telegram-бот, наставник, безопасность и данные.
+			Профиль, внешний вид, страна и время, Telegram-бот, Apple Pay, наставник, безопасность и
+			данные.
 		</Dialog.Description>
 
 		<Sidebar.Provider
@@ -166,6 +170,8 @@
 									<Region {data} />
 								{:else if dialog.section === 'telegram'}
 									<Telegram {data} />
+								{:else if dialog.section === 'applepay'}
+									<ApplePay {data} />
 								{:else if dialog.section === 'advisor'}
 									<Advisor {data} />
 								{:else if dialog.section === 'security'}

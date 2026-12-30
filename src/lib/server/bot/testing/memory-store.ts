@@ -74,7 +74,8 @@ type TxRow = {
 	toAccountId: string | null;
 	country: string;
 	currency: string;
-	source: 'WEB' | 'TELEGRAM';
+	source: 'WEB' | 'TELEGRAM' | 'APPLE_PAY';
+	externalId?: string;
 	seq: number;
 };
 
@@ -286,14 +287,20 @@ export function memoryStore() {
 			if (c) c.keywords.push(word);
 		}),
 
-		createTx: track('createTx', ({ ledger, ...input }: NewTx) => {
+		createTx: track('createTx', ({ ledger, source = 'TELEGRAM', ...input }: NewTx) => {
+			// как уникальный индекс (userId, externalId) в базе
+			if (
+				input.externalId &&
+				txs.some((t) => t.userId === input.userId && t.externalId === input.externalId)
+			)
+				throw new Error('Unique constraint failed on the fields: (`userId`,`externalId`)');
 			const row: TxRow = {
 				id: newId(),
 				...input,
 				...ledger,
 				occurredAt: new Date(input.occurredAt),
 				toAccountId: null,
-				source: 'TELEGRAM',
+				source,
 				seq: seq()
 			};
 			txs.push(row);
@@ -347,6 +354,18 @@ export function memoryStore() {
 			const mine = txs.filter((t) => t.userId === userId);
 			const last = mine.reduce<TxRow | null>((a, b) => (!a || b.seq > a.seq ? b : a), null);
 			return last ? full(last) : null;
+		}),
+
+		txByExternalId: track('txByExternalId', (userId: string, externalId: string) => {
+			const row = txs.find((t) => t.userId === userId && t.externalId === externalId);
+			return row ? full(row) : null;
+		}),
+
+		lastCountryWith: track('lastCountryWith', (userId: string, currency: string) => {
+			const mine = txs
+				.filter((t) => t.userId === userId && t.currency === currency)
+				.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
+			return mine[0]?.country ?? null;
 		}),
 
 		between: track('between', (userId: string, range: Range, ledger: Ledger) =>

@@ -74,6 +74,13 @@ export const isCountry = (code: unknown): code is string =>
 /** Валюта страны; неизвестная страна — гривна, как было до стран. */
 export const currencyOf = (country: string): string => CURRENCY_OF.get(country) ?? 'UAH';
 
+/** Страны с валютой code: популярные — первыми (евро → Германия, Словакия, Австрия…). */
+export function countriesWithCurrency(code: string): string[] {
+	const all = COUNTRY_CODES.filter((c) => CURRENCY_OF.get(c) === code);
+	const popular = POPULAR_COUNTRIES.filter((c) => all.includes(c));
+	return [...popular, ...all.filter((c) => !popular.includes(c))];
+}
+
 /**
  * Часовой пояс страны — для границ дня и месяца. Где поясов несколько
  * (США, Россия, Канада, Бразилия…) — пояс столицы; поменять можно в

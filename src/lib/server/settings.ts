@@ -16,11 +16,16 @@ async function usesKnownPassword(hash: string): Promise<boolean> {
 
 /** Всё, что показывает окно настроек, — одним запросом при открытии. */
 export async function loadSettings(user: User): Promise<SettingsData> {
-	const [links, sessions, knownPassword, username] = await Promise.all([
+	const [links, sessions, knownPassword, username, lastPayment] = await Promise.all([
 		db.telegramLink.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'asc' } }),
 		activeSessions(user.id),
 		usesKnownPassword(user.passwordHash),
-		botUsername()
+		botUsername(),
+		db.transaction.findFirst({
+			where: { userId: user.id, source: 'APPLE_PAY' },
+			orderBy: { createdAt: 'desc' },
+			select: { createdAt: true }
+		})
 	]);
 
 	return {
@@ -38,6 +43,10 @@ export async function loadSettings(user: User): Promise<SettingsData> {
 				firstName: l.firstName,
 				createdAt: l.createdAt.toISOString()
 			}))
+		},
+		applePay: {
+			since: user.apiTokenHash ? (user.apiTokenAt?.toISOString() ?? null) : null,
+			lastAt: lastPayment?.createdAt.toISOString() ?? null
 		}
 	};
 }

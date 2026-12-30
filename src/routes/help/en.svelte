@@ -417,6 +417,97 @@
 
 <Section
 	lang="en"
+	id="apple-pay"
+	lead="Pay with your phone and the expense records itself: amount, shop and category. With no internet the payment waits on the iPhone and goes later."
+>
+	<Steps>
+		<Step title="Issue a token">
+			<p>
+				<a href="/settings#applepay">Settings → Apple Pay</a> →
+				<span class="key">Выпустить токен</span>. Copy the token and the address — the token is
+				shown only once.
+			</p>
+		</Step>
+		<Step title="Create a queue folder">
+			<p>
+				In Files, open iCloud Drive → Shortcuts and create a folder named <code>FinTrack</code>.
+				Payments wait there until they are sent.
+			</p>
+		</Step>
+		<Step title="Build the “FinTrack: send” shortcut">
+			<p>It sends the queued files and deletes the ones that arrived.</p>
+		</Step>
+		<Step title="Add two automations">
+			<p>
+				“Transaction” saves every payment and calls “send” right away. “Time of Day” sends once a
+				day whatever couldn't go without internet.
+			</p>
+		</Step>
+	</Steps>
+
+	<h3>The “FinTrack: send” shortcut</h3>
+	<p>
+		Shortcuts → <span class="key">+</span>, name it <code>FinTrack: send</code> and add these actions:
+	</p>
+	<ol>
+		<li><b>Get Contents of Folder</b> — iCloud Drive → Shortcuts → FinTrack.</li>
+		<li><b>Repeat with Each</b> item in “Contents of Folder”.</li>
+		<li>
+			Inside the loop — <b>Get Contents of URL</b>: the address from settings (<code
+				>…/api/transactions</code
+			>), method <b>POST</b>, headers <code>Authorization</code> =
+			<code>Bearer</code>, a space and the token, and <code>Content-Type</code> =
+			<code>application/json</code>, request body — <b>File</b> → “Repeat Item”.
+		</li>
+		<li><b>Get Dictionary Value</b> for the key <code>ok</code> in “Contents of URL”.</li>
+		<li>
+			<b>If</b> “Dictionary Value” <b>has any value</b> → <b>Delete Files</b> “Repeat Item” with
+			“Confirm Before Deleting” off. <b>Otherwise</b> → <b>Show Notification</b> with “Contents of URL”
+			— it says what went wrong.
+		</li>
+	</ol>
+
+	<h3>The “Transaction” automation — save the payment</h3>
+	<p>
+		Shortcuts → Automation → <span class="key">+</span> → <b>Transaction</b>: pick your cards and
+		turn on <b>Run Immediately</b>. Actions:
+	</p>
+	<ol>
+		<li>
+			<b>Current Date</b> → <b>Format Date</b> with the custom format
+			<code>yyyyMMddHHmmssSSS</code>, and once more as <b>ISO 8601</b> with time.
+		</li>
+		<li><b>Random Number</b> between 1000 and 9999.</li>
+		<li>
+			<b>Dictionary</b> with text fields: <code>id</code> — the first date, a hyphen and the random
+			number; <code>amount</code> — Amount from Shortcut Input; <code>merchant</code> — Merchant;
+			<code>card</code> — Card or Pass; <code>date</code> — the ISO 8601 date.
+		</li>
+		<li><b>Set Name</b> of the dictionary: the same id followed by <code>.json</code>.</li>
+		<li>
+			<b>Save File</b>: “Ask Where to Save” off, subpath <code>FinTrack</code>.
+		</li>
+		<li><b>Run Shortcut</b> “FinTrack: send”.</li>
+	</ol>
+	<p>
+		Second automation: <b>Time of Day</b>, say 21:00 daily, <b>Run Immediately</b> →
+		<b>Run Shortcut</b> “FinTrack: send”.
+	</p>
+
+	<Callout>
+		Every payment arrives in the bot as a “📲 Оплата Apple Pay” card — change the category or delete
+		the record right there. Pick a category for an unknown shop and the bot remembers it. If you
+		paid in another currency (on a trip), the record goes to that currency's country.
+	</Callout>
+	<Callout kind="warn">
+		The automation fires only when you pay with your phone or watch in a shop — it doesn't see
+		online or in-app purchases. Sometimes it's late or fires on a declined payment: delete such a
+		record with the button on its card.
+	</Callout>
+</Section>
+
+<Section
+	lang="en"
 	id="site"
 	lead="Everything you record in the bot is on the website: by month, category and account."
 >

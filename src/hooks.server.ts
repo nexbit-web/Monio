@@ -6,6 +6,10 @@ const PUBLIC_ROUTES = ['/login', '/register'];
 const WEBHOOK = '/api/telegram';
 /** Отчёты по расписанию (Vercel Cron) — тоже со своим секретом, CRON_SECRET. */
 const CRON = '/api/cron/reports';
+/** Оплаты Apple Pay от команды iPhone — с токеном в заголовке Authorization. */
+const PAYMENTS = '/api/transactions';
+/** Адреса со своей проверкой (секрет или токен): сессия и Origin им не нужны. */
+const OWN_AUTH = new Set([WEBHOOK, CRON, PAYMENTS]);
 
 /**
  * Заголовки безопасности для каждого ответа:
@@ -31,10 +35,10 @@ const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 /**
  * Изменять данные можно только со своих страниц. SvelteKit проверяет это сам,
  * но лишь в собранной версии; здесь — то же правило и для `npm run dev`.
- * Вебхук Telegram приходит с серверов Telegram без Origin — у него свой секрет.
+ * Вебхук Telegram и команда iPhone приходят без Origin — у них свой секрет или токен.
  */
 function crossSite(request: Request, url: URL): boolean {
-	if (!UNSAFE_METHODS.has(request.method) || url.pathname === WEBHOOK) return false;
+	if (!UNSAFE_METHODS.has(request.method) || OWN_AUTH.has(url.pathname)) return false;
 	return request.headers.get('origin') !== url.origin;
 }
 
@@ -48,7 +52,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 			headers: SECURITY_HEADERS
 		});
 
-	if (path !== WEBHOOK && path !== CRON) {
+	if (!OWN_AUTH.has(path)) {
 		event.locals.user = await resolveUser(event.cookies.get(SESSION_COOKIE));
 		const isPublic = PUBLIC_ROUTES.includes(path);
 

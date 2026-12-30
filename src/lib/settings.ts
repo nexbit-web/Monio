@@ -17,6 +17,11 @@ export const SETTINGS_SECTIONS = [
 		hint: 'Записывай траты с телефона за пару секунд: «250 продукты», «+30000 зарплата».'
 	},
 	{
+		id: 'applepay',
+		label: 'Apple Pay',
+		hint: 'Оплаты iPhone сами попадают в расходы — команда присылает сумму и магазин.'
+	},
+	{
 		id: 'advisor',
 		label: 'Наставник',
 		hint: 'Сколько откладывать в месяц и какие отчёты присылает бот.'
@@ -40,6 +45,8 @@ const ANCHORS: Record<string, SettingsSection> = {
 	reports: 'advisor',
 	advisor: 'advisor',
 	telegram: 'telegram',
+	applepay: 'applepay',
+	'apple-pay': 'applepay',
 	security: 'security',
 	profile: 'profile',
 	appearance: 'appearance',
@@ -70,5 +77,11 @@ export type SettingsData = {
 			firstName: string | null;
 			createdAt: string;
 		}[];
+	};
+	applePay: {
+		/** когда выпущен действующий токен; null — не подключено */
+		since: string | null;
+		/** последняя записанная оплата */
+		lastAt: string | null;
 	};
 };

@@ -129,12 +129,66 @@ type PendingEdit = { field: 'a' | 'n'; txId: string; messageId: number };
  * Режим карточки: просмотр, выбор категории, меню правки («Що змінити?»),
  * ждём новую сумму, ждём новое описание.
  */
-type CardMode = 'view' | 'categories' | 'edit' | 'amount' | 'note';
+export type CardMode = 'view' | 'categories' | 'edit' | 'amount' | 'note';
 
 const kindCode = (kind: Kind) => (kind === 'EXPENSE' ? 'E' : 'I');
 
 /** Категории «всё подряд»: выбор такой не учит бота новому слову. */
 const CATCH_ALL = new Set(['Другое', 'Інше']);
+
+/**
+ * Кнопки карточки операции в режиме mode. Общие для бота и для оплат Apple Pay
+ * (payments/record.ts): нажатия обрабатывает бот, где бы карточка ни появилась.
+ */
+export function cardKeyboard(
+	tx: Tx,
+	categories: Category[],
+	mode: CardMode = 'view'
+): InlineKeyboardMarkup {
+	const remove = btn(T.remove, `del:${tx.id}`, 'danger');
+	const change = btn(T.edit, `ed:${tx.id}`);
+	const back = btn(T.back, `v:${tx.id}`);
+
+	if (mode === 'edit') {
+		const canLater = tx.occurredAt.getTime() + DAY_MS <= Date.now();
+		return inline([
+			[btn(T.editAmount, `ea:${tx.id}`), btn(T.editNote, `en:${tx.id}`)],
+			[btn(T.dayEarlier, `back:${tx.id}`), ...(canLater ? [btn(T.dayLater, `fwd:${tx.id}`)] : [])],
+			[back]
+		]);
+	}
+	if (mode === 'amount') return inline([[btn(T.back, `ed:${tx.id}`)]]);
+	if (mode === 'note')
+		return inline([
+			[...(tx.note ? [btn(T.clearNote, `ec:${tx.id}`)] : []), btn(T.back, `ed:${tx.id}`)]
+		]);
+
+	if (tx.type === 'TRANSFER') return inline([[change, remove]]);
+
+	if (mode === 'categories' || !tx.category) {
+		const kind: Kind = tx.type;
+		const rows: InlineKeyboardButton[][] = grid(
+			categories
+				.filter((c) => c.kind === kind)
+				.map((c) =>
+					btn(
+						plainIconed(c),
+						`sc:${tx.id}:${c.id}`,
+						c.id === tx.category?.id ? 'primary' : undefined
+					)
+				)
+		);
+		const toggle = btn(kind === 'EXPENSE' ? T.toIncome : T.toExpense, `tt:${tx.id}`);
+		if (tx.category) rows.push([toggle, back]);
+		else rows.push([toggle, change], [remove]);
+		return inline(rows);
+	}
+
+	return inline([
+		[btn(T.category, `cats:${tx.id}`), btn(T.account, `accs:${tx.id}`)],
+		[change, remove]
+	]);
+}
 
 export function createBot(token: string, db: BotStore, options: BotOptions = {}): Bot<BotContext> {
 	const store = withLinkCache(db);
@@ -662,59 +716,6 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 	});
 
 	// ── Карточка операции и её кнопки ───────────────────────────────────
-
-	function cardKeyboard(
-		tx: Tx,
-		categories: Category[],
-		mode: CardMode = 'view'
-	): InlineKeyboardMarkup {
-		const remove = btn(T.remove, `del:${tx.id}`, 'danger');
-		const change = btn(T.edit, `ed:${tx.id}`);
-		const back = btn(T.back, `v:${tx.id}`);
-
-		if (mode === 'edit') {
-			const canLater = tx.occurredAt.getTime() + DAY_MS <= Date.now();
-			return inline([
-				[btn(T.editAmount, `ea:${tx.id}`), btn(T.editNote, `en:${tx.id}`)],
-				[
-					btn(T.dayEarlier, `back:${tx.id}`),
-					...(canLater ? [btn(T.dayLater, `fwd:${tx.id}`)] : [])
-				],
-				[back]
-			]);
-		}
-		if (mode === 'amount') return inline([[btn(T.back, `ed:${tx.id}`)]]);
-		if (mode === 'note')
-			return inline([
-				[...(tx.note ? [btn(T.clearNote, `ec:${tx.id}`)] : []), btn(T.back, `ed:${tx.id}`)]
-			]);
-
-		if (tx.type === 'TRANSFER') return inline([[change, remove]]);
-
-		if (mode === 'categories' || !tx.category) {
-			const kind: Kind = tx.type;
-			const rows: InlineKeyboardButton[][] = grid(
-				categories
-					.filter((c) => c.kind === kind)
-					.map((c) =>
-						btn(
-							plainIconed(c),
-							`sc:${tx.id}:${c.id}`,
-							c.id === tx.category?.id ? 'primary' : undefined
-						)
-					)
-			);
-			const toggle = btn(kind === 'EXPENSE' ? T.toIncome : T.toExpense, `tt:${tx.id}`);
-			if (tx.category) rows.push([toggle, back]);
-			else rows.push([toggle, change], [remove]);
-			return inline(rows);
-		}
-
-		return inline([
-			[btn(T.category, `cats:${tx.id}`), btn(T.account, `accs:${tx.id}`)],
-			[change, remove]
-		]);
-	}
 
 	const FOOTERS: Partial<Record<CardMode, string>> = {
 		edit: T.editWhat,

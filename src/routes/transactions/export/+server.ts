@@ -5,6 +5,7 @@ import { countryName, ledgerOf } from '$lib/countries';
 import type { RequestHandler } from './$types';
 
 const TYPE_LABEL = { EXPENSE: 'Расход', INCOME: 'Доход', TRANSFER: 'Перевод' } as const;
+const SOURCE_LABEL = { WEB: 'CRM', TELEGRAM: 'Telegram', APPLE_PAY: 'Apple Pay' } as const;
 
 /** Экранирование для CSV + защита от формул: Excel выполнит ячейку, начинающуюся с = + - @. */
 function cell(v: string): string {
@@ -59,7 +60,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			r.currency,
 			countryName(r.country),
 			r.note ?? '',
-			r.source === 'TELEGRAM' ? 'Telegram' : 'CRM'
+			SOURCE_LABEL[r.source]
 		]);
 	}
 

@@ -11,6 +11,7 @@ import {
 } from '$lib/server/auth';
 import { waitText } from '$lib/server/rate-limit';
 import { botUsername, createLinkCode, isBotConfigured } from '$lib/server/telegram';
+import { hashToken, newToken } from '$lib/server/payments/token';
 import { isTimezone } from '$lib/date';
 import { isCountry, timezoneOf } from '$lib/countries';
 import type { Actions } from './$types';
@@ -143,5 +144,26 @@ export const actions: Actions = {
 			where: { telegramId: BigInt(raw), userId: locals.user!.id }
 		});
 		return { unlinked: true };
+	},
+
+	/**
+	 * Токен для команды iPhone (Apple Pay). Показываем один раз, в базе — только
+	 * хеш; новый сразу отменяет прежний.
+	 */
+	applePayToken: async ({ locals, url }) => {
+		const token = newToken();
+		await db.user.update({
+			where: { id: locals.user!.id },
+			data: { apiTokenHash: hashToken(token), apiTokenAt: new Date() }
+		});
+		return { applePay: { token, endpoint: `${url.origin}/api/transactions` } };
+	},
+
+	applePayRevoke: async ({ locals }) => {
+		await db.user.update({
+			where: { id: locals.user!.id },
+			data: { apiTokenHash: null, apiTokenAt: null }
+		});
+		return { revoked: true };
 	}
 };
