@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	MAX_AMOUNT,
-	formatCompact,
+	amountError,
 	formatMoney,
 	parseAmount,
 	percentChange,
@@ -19,18 +19,6 @@ describe('formatMoney', () => {
 		expect(formatMoney(25000, { symbol: false })).toBe('250');
 		expect(formatMoney(0, { sign: true })).toBe('0 ₴');
 		expect(formatMoney(-100, { sign: true })).toBe('−1 ₴');
-	});
-});
-
-describe('formatCompact — подписи осей', () => {
-	it.each([
-		[0, '0'],
-		[999900, '9 999'],
-		[1_200_000, '12 тыс'],
-		[150_000_000, '1,5 млн'],
-		[-1_200_000, '−12 тыс']
-	])('%i коп. → %s', (kop, text) => {
-		expect(formatCompact(kop).replace(/[\s ]/g, ' ').replace('-', '−')).toBe(text);
 	});
 });
 
@@ -57,6 +45,22 @@ describe('parseAmount — границы', () => {
 		expect(parseAmount('250 UAH')).toBe(25000);
 		expect(parseAmount('250₴')).toBe(25000);
 		expect(parseAmount('3тис')).toBe(300000);
+	});
+});
+
+describe('amountError — подсказка под полем суммы', () => {
+	it('пусто или сумма — без подсказки', () => {
+		expect(amountError('')).toBe('');
+		expect(amountError('  ')).toBe('');
+		expect(amountError('1 250,50')).toBe('');
+	});
+	it('слишком большая — про предел, а не про «больше нуля»', () => {
+		expect(amountError('8990999998889')).toBe('Слишком большая сумма — можно до 20 млн за раз');
+		expect(amountError(String(MAX_AMOUNT / 100))).toMatch(/до 20 млн/);
+	});
+	it('не число или ноль — пример, как писать', () => {
+		expect(amountError('абв')).toMatch(/больше нуля/);
+		expect(amountError('0')).toMatch(/больше нуля/);
 	});
 });
 

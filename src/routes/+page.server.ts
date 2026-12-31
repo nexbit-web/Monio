@@ -1,6 +1,6 @@
 import { db } from '$lib/server/db';
 import { prismaStore } from '$lib/server/bot/store';
-import { loadAdvice, toUsd } from '$lib/advisor';
+import { loadAdvice } from '$lib/advisor';
 import {
 	accountBalances,
 	expenseByDay,
@@ -47,7 +47,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		prevTotals,
 		expByCat,
 		prevExpByCat,
-		incByCat,
+		anyTx,
 		daily,
 		prevDaily,
 		balances,
@@ -59,8 +59,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		totalsByType(db, user.id, range, ledger),
 		totalsByType(db, user.id, prevComparable, ledger),
 		totalsByCategory(db, user.id, range, 'EXPENSE', ledger),
-		totalsByCategory(db, user.id, prevRange, 'EXPENSE', ledger),
-		totalsByCategory(db, user.id, range, 'INCOME', ledger),
+		// «131,48 € меньше, чем к 18 ноября» — с тем же отрезком прошлого месяца
+		totalsByCategory(db, user.id, prevComparable, 'EXPENSE', ledger),
+		// были ли записи вообще — иначе «Запиши первую операцию»
+		db.transaction.findFirst({
+			where: { userId: user.id, country: ledger.country, currency: ledger.currency },
+			select: { id: true }
+		}),
 		expenseByDay(db, user.id, tz, range, ledger),
 		expenseByDay(db, user.id, tz, prevRange, ledger),
 		accountBalances(db, user.id, ledger),
@@ -82,17 +87,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				toAccount: { select: { id: true, name: true, icon: true } }
 			},
 			orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
-			take: 7
+			take: 5
 		}),
 		// наставник — только для текущего месяца: «сколько можно тратить в день»
 		isCurrent
-			? loadAdvice(prismaStore(db), { id: user.id, tz, goalUsd: user.goalUsd, ledger }, now).catch(
-					(err) => {
-						// курса валюты нет — обзор без полоски наставника, но не падает
-						console.error('[overview] наставник:', err);
-						return null;
-					}
-				)
+			? loadAdvice(prismaStore(db), { id: user.id, tz, ledger }, now).catch((err) => {
+					// курса валюты нет — обзор без полоски наставника, но не падает
+					console.error('[overview] наставник:', err);
+					return null;
+				})
 			: null
 	]);
 
@@ -150,7 +153,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		totals,
 		prevTotals,
 		expenses: breakdown(expByCat, prevExpByCat),
-		incomes: breakdown(incByCat),
+		/** записей в этой стране ещё не было — первый вход */
+		firstVisit: !anyTx,
+		/** потрачено сегодня — «Сегодня потрачено 7,87 €, это уже учтено» */
+		todayExpense: isCurrent ? (daily.get(today) ?? 0) : 0,
+		/** в прошлом месяце были расходы — есть с чем сравнить темп */
+		hasPrevious: prevDaily.size > 0,
 		chart: {
 			current: cumulative(daily, isCurrent ? today : daysInMonth(month)),
 			previous: cumulative(prevDaily, daysInMonth(prevMonth))
@@ -171,10 +179,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		dayOfMonth: today,
 		coach: advice && {
 			status: advice.month.status,
-			perDay: advice.month.perDay,
-			left: advice.month.left,
-			savedUsd: toUsd(advice.month.saved, advice.goal.rate),
-			goalUsd: advice.goal.usd
+			saved: advice.month.saved,
+			goal: advice.goal.amount
 		}
 	};
 };

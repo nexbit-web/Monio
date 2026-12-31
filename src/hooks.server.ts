@@ -25,7 +25,8 @@ const SECURITY_HEADERS = {
 	'X-Frame-Options': 'DENY',
 	'X-Content-Type-Options': 'nosniff',
 	'Referrer-Policy': 'strict-origin-when-cross-origin',
-	'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+	// микрофон — только самому сайту: голосовой ввод в чате Помощника
+	'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(), payment=(), usb=()',
 	'Cross-Origin-Opener-Policy': 'same-origin',
 	'X-Robots-Tag': 'noindex, nofollow'
 };

@@ -1,26 +1,29 @@
 <script lang="ts">
+	/** Страница ошибки в духе дизайна: серая карточка, крупный код, одна кнопка. */
 	import { page } from '$app/state';
-	import { Button } from '$lib/components/ui/button';
+	import { grayButton } from '$lib/ui';
 
 	const notFound = $derived(page.status === 404);
 </script>
 
 <svelte:head><title>{page.status} · FinTrack</title></svelte:head>
 
-<div class="grid min-h-[60svh] place-items-center px-4 text-center">
-	<div class="flex max-w-sm flex-col items-center">
-		<p class="font-display text-5xl font-semibold tracking-[-0.04em] tabular">{page.status}</p>
-		<p class="mt-2 font-display text-lg font-semibold">
-			{notFound ? 'Такой страницы нет' : 'Что-то пошло не так'}
-		</p>
-		<p class="mt-1 text-sm text-muted-foreground">
-			{#if notFound}
-				Проверь адрес или вернись на обзор.
-			{:else}
-				Обнови страницу через пару секунд. Если ошибка повторяется — подробности в терминале, где
-				запущен <code>npm run dev</code>.
-			{/if}
-		</p>
-		<Button href="/" class="mt-5">На обзор</Button>
-	</div>
+<div
+	class="mt-6 flex flex-col items-center gap-1.5 rounded-[12px] bg-block px-4 py-10 text-center sm:mt-10"
+	role="alert"
+>
+	<p
+		class="text-[44px] leading-none font-semibold tracking-[-0.045em] text-soft tabular-nums sm:text-[56px]"
+	>
+		{page.status}
+	</p>
+	<h1 class="mt-2 text-[17px] font-semibold tracking-[-0.015em]">
+		{notFound ? 'Такой страницы нет' : 'Что-то пошло не так'}
+	</h1>
+	<p class="mb-2 max-w-100 text-[14px] text-pretty text-muted-foreground">
+		{notFound
+			? 'Проверь адрес или вернись на главную.'
+			: 'Записи на месте. Обнови страницу через пару секунд.'}
+	</p>
+	<a href="/" class={grayButton}>На главную</a>
 </div>

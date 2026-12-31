@@ -12,12 +12,16 @@ import { DEFAULT_SECTION, type SettingsData, type SettingsSection } from './sett
 export class SettingsDialog {
 	open = $state(false);
 	section = $state<SettingsSection>(DEFAULT_SECTION);
+	/** На телефоне: открыт раздел (true) или список разделов (false). */
+	picked = $state(false);
 	data = $state<SettingsData | null>(null);
 	failed = $state(false);
 	#request = 0;
 
-	show(section?: SettingsSection) {
+	/** Без раздела — на телефоне сначала список; с разделом — сразу он. */
+	show(section?: SettingsSection | null) {
 		if (section) this.section = section;
+		this.picked = Boolean(section);
 		this.open = true;
 		void this.refresh();
 	}

@@ -1,19 +1,31 @@
 <script lang="ts">
 	/**
-	 * Apple Pay: токен для команд iPhone. Выпускаем — показываем один раз,
-	 * в базе остаётся только хеш. Новый токен отменяет прежний.
+	 * Apple Pay: ключ для команд iPhone. Выпускаем — показываем один раз, в
+	 * базе остаётся только хеш. Новый ключ отменяет прежний — это единственное
+	 * место, где спрашиваем подтверждение: вернуть прежний нельзя.
+	 * «Отключить» — с «Отменить».
 	 */
-	import { enhance } from '$lib/busy';
-	import { Button } from '$lib/components/ui/button';
-	import ActionButton from '$lib/components/action-button.svelte';
+	import { postAction } from '$lib/action';
+	import * as Dialog from '$lib/components/ui/dialog';
 	import { formatDay } from '$lib/date';
 	import { useSettingsDialog } from '$lib/settings-dialog.svelte';
 	import type { SettingsData } from '$lib/settings';
 	import toast from '$lib/toast.svelte';
-	import Copy from '@lucide/svelte/icons/copy';
-	import KeyRound from '@lucide/svelte/icons/key-round';
-	import ApplePayLogo from '$lib/components/apple-pay-logo.svelte';
-	import { block, hint, label, title } from './shared';
+	import { dialogButton } from '$lib/ui';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import {
+		caption,
+		group,
+		linkAction,
+		note,
+		quietAction,
+		row,
+		rowSub,
+		rowText,
+		rowTitle,
+		save,
+		section
+	} from './shared';
 
 	let { data }: { data: SettingsData } = $props();
 
@@ -22,134 +34,206 @@
 	const since = $derived(data.applePay.since ? new Date(data.applePay.since) : null);
 	const lastAt = $derived(data.applePay.lastAt ? new Date(data.applePay.lastAt) : null);
 
-	/** Только что выпущенный токен — виден, пока окно открыто. */
+	let confirming = $state(false);
+	/** Только что выпущенный ключ — виден, пока окно ключа открыто. */
 	let fresh = $state<{ token: string; endpoint: string } | null>(null);
+	let showKey = $state(false);
+	let issuing = $state(false);
+	let howto = $state(false);
+
+	async function issue() {
+		if (issuing) return;
+		issuing = true;
+		const result = await postAction('applePayToken', {}, '/settings');
+		issuing = false;
+		confirming = false;
+		if (result.type === 'success' && result.data?.applePay) {
+			fresh = result.data.applePay as { token: string; endpoint: string };
+			showKey = true;
+			await dialog.refresh();
+		} else if (result.type === 'redirect') {
+			location.href = result.location;
+		} else {
+			toast.snack('Не удалось выпустить ключ', {
+				mark: 'warning',
+				actions: [{ label: 'Повторить', run: issue }]
+			});
+		}
+	}
+
+	function revoke() {
+		void save(
+			dialog,
+			'applePayRevoke',
+			{},
+			{
+				success: 'Apple Pay отключён',
+				undo: (r) =>
+					r.undo
+						? save(
+								dialog,
+								'applePayRestore',
+								{ undo: String(r.undo) },
+								{
+									success: 'Apple Pay снова подключён'
+								}
+							)
+						: undefined
+			}
+		);
+	}
 
 	async function copy(text: string, what: string) {
 		try {
 			await navigator.clipboard.writeText(text);
-			toast.success(`${what} скопирован`);
+			toast.snack(`${what} скопирован`, { mark: 'check' });
 		} catch {
-			toast.error('Не получилось скопировать — выдели и скопируй вручную');
+			toast.snack('Не получилось скопировать. Выдели и скопируй вручную', { mark: 'warning' });
 		}
 	}
+
+	const STEPS = [
+		'Выпусти ключ здесь и скопируй его.',
+		'Собери в «Быстрых командах» команду «FinTrack: отправить». Она отправляет оплаты из очереди сюда и удаляет те, что дошли.',
+		'Добавь автоматизации. «Транзакция» сохраняет каждую оплату в файл и запускает «отправить», а раз в день «отправить» досылает то, что не ушло без интернета.'
+	];
+	const small = 'gap-3 pt-4';
+	const quiet =
+		'-mt-1.5 -mb-2 min-h-11 rounded-full px-3 text-[13px] font-medium text-muted-foreground sm:min-h-8 transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50';
 </script>
 
-<section class={block}>
-	<div>
-		<h3 class="{title} flex items-center gap-2"><ApplePayLogo size={18} /> Оплаты iPhone</h3>
-		<p class={hint}>
-			Заплатил телефоном — расход уже записан. Команда на iPhone присылает сумму и магазин, FinTrack
-			подбирает категорию, а бот присылает карточку, где её можно поправить.
-		</p>
-	</div>
-
-	<div class="grid max-w-xl gap-3 text-[13px]">
-		{#if fresh}
-			<div class="grid gap-3 rounded-[12px] border border-primary/30 bg-primary/5 p-4">
-				<p>
-					Скопируй токен в команду «FinTrack: отправить». <b>Он показывается один раз</b> — потеряешь,
-					выпусти новый.
-				</p>
-				{#each [{ name: 'Токен', value: fresh.token }, { name: 'Адрес', value: fresh.endpoint }] as row (row.name)}
-					<div>
-						<span class={label}>{row.name}</span>
-						<div class="flex items-center gap-2">
-							<code
-								class="min-w-0 flex-1 rounded-[8px] bg-background px-2.5 py-1.5 font-mono text-[12px] break-all select-all"
-								>{row.value}</code
-							>
-							<Button
-								variant="outline"
-								size="icon-sm"
-								aria-label="Скопировать {row.name.toLowerCase()}"
-								onclick={() => copy(row.value, row.name)}
-							>
-								<Copy />
-							</Button>
-						</div>
-					</div>
-				{/each}
-			</div>
-		{/if}
-
-		{#if since}
-			<div class="flex items-center gap-3 rounded-[10px] bg-block px-3 py-2">
-				<span class="size-2 shrink-0 rounded-full bg-[#34c759]"></span>
-				<span class="min-w-0 flex-1">
-					<span class="font-medium">Подключено</span>
-					<span class="text-muted-foreground"> · токен от {formatDay(since, tz)}</span>
-					<span class="block text-[12px] text-muted-foreground">
-						{lastAt ? `последняя оплата ${formatDay(lastAt, tz)}` : 'оплат пока не было'}
+<div class="flex flex-col gap-5">
+	{#if since}
+		<section class={section}>
+			<h3 class={caption}>Подключение</h3>
+			<div class={group}>
+				<div class={row}>
+					<span class={rowText}>
+						<span class={rowTitle}>Подключено</span>
+						<span class={rowSub}>
+							{lastAt ? `Последняя оплата ${formatDay(lastAt, tz)}` : 'Оплат пока не было'}
+						</span>
 					</span>
-				</span>
-				<ActionButton
-					action="/settings?/applePayRevoke"
-					id="token"
-					label="Отключить"
-					variant="ghost"
-					confirmText="Отключить Apple Pay? Токен перестанет работать, команда на iPhone будет получать ошибку, пока не вставишь новый."
-					success="Отключено"
-					ondone={() => {
-						fresh = null;
-						return dialog.refresh();
-					}}
-				>
-					Отключить
-				</ActionButton>
+					<button type="button" class={quietAction} onclick={revoke}>Отключить</button>
+				</div>
+				<div class={row}>
+					<span class={rowText}>
+						<span class={rowTitle}>Ключ для iPhone</span>
+						<span class={rowSub}>Выпущен {formatDay(since, tz)}</span>
+					</span>
+					<button type="button" class={linkAction} onclick={() => (confirming = true)}>
+						Выпустить новый
+					</button>
+				</div>
 			</div>
-		{:else}
-			<p class="text-muted-foreground">Не подключено.</p>
-		{/if}
-
-		<form
-			method="POST"
-			action="/settings?/applePayToken"
-			use:enhance={({ cancel }) => {
-				if (
-					since &&
-					!confirm(
-						'Выпустить новый токен? Старый сразу перестанет работать — его нужно будет заменить в команде на iPhone.'
-					)
-				)
-					cancel();
-				return async ({ result, update }) => {
-					if (result.type === 'success' && result.data?.applePay) {
-						fresh = result.data.applePay as { token: string; endpoint: string };
-						await dialog.refresh();
-					} else if (result.type === 'redirect') {
-						await update();
-					} else {
-						toast.error('Не получилось выпустить токен, попробуй ещё раз');
-					}
-				};
-			}}
+			<p class={note}>
+				Заплатил телефоном, и расход уже записан. Категорию подберёт FinTrack, а бот пришлёт
+				карточку, где её можно поправить.
+			</p>
+		</section>
+	{:else}
+		<section
+			class="flex flex-col items-center gap-1.5 rounded-[12px] bg-block px-4 py-7 text-center"
 		>
-			<Button type="submit" size="sm" variant={since ? 'outline' : 'default'} class="w-fit">
-				<KeyRound />
-				{since ? 'Выпустить новый токен' : 'Выпустить токен'}
-			</Button>
-		</form>
-	</div>
-</section>
+			<h3 class="text-[15px] font-semibold">Оплаты запишутся сами</h3>
+			<p class="mb-2 max-w-100 text-[14px] text-pretty text-muted-foreground">
+				Заплатил телефоном, и расход уже в списке. Настроить нужно один раз, минут за десять.
+				Подойдёт iOS 17 или новее.
+			</p>
+			<button
+				type="button"
+				class="inline-flex h-11 items-center rounded-full bg-primary px-4 text-[14px] font-semibold text-primary-foreground transition-colors outline-none hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-9"
+				onclick={issue}
+				disabled={issuing}
+			>
+				Подключить
+			</button>
+		</section>
+	{/if}
 
-<section class={block}>
-	<div>
-		<h3 class={title}>Как настроить iPhone</h3>
-		<p class={hint}>Один раз, минут десять. Нужен iOS 17 или новее.</p>
-	</div>
-	<ol class="grid max-w-xl list-decimal gap-1.5 pl-5 text-[13px]">
-		<li>Выпусти токен здесь и скопируй его.</li>
-		<li>
-			Собери в «Быстрых командах» команду «FinTrack: отправить»: она отправляет оплаты из очереди
-			сюда и удаляет те, что дошли.
-		</li>
-		<li>
-			Добавь автоматизации: «Транзакция» сохраняет каждую оплату в файл и зовёт «отправить», а раз в
-			день «отправить» досылает то, что не ушло без интернета.
-		</li>
-	</ol>
-	<a href="/help#apple-pay" class="w-fit text-[13px] font-medium text-link hover:underline">
-		Пошаговая инструкция с каждым действием →
-	</a>
-</section>
+	<section class="overflow-clip rounded-[12px] bg-block">
+		<button
+			type="button"
+			class="flex min-h-11 w-full items-center gap-2.5 px-3.5 py-1.5 text-left outline-none focus-visible:bg-fill"
+			aria-expanded={howto}
+			onclick={() => (howto = !howto)}
+		>
+			<span class={rowText}>
+				<span class={rowTitle}>Как настроить iPhone</span>
+				<span class={rowSub}>Один раз, минут десять. Нужен iOS 17 или новее</span>
+			</span>
+			<ChevronDown
+				size={16}
+				strokeWidth={2}
+				class="shrink-0 text-muted-foreground transition-transform {howto ? 'rotate-180' : ''}"
+			/>
+		</button>
+		{#if howto}
+			<ol class="border-t border-border pt-1 pb-3">
+				{#each STEPS as step, i (i)}
+					<li class="flex gap-2.5 px-3.5 py-2 text-[14px]">
+						<span class="w-4.5 shrink-0 text-muted-foreground tabular-nums">{i + 1}</span>
+						<span class="text-pretty">{step}</span>
+					</li>
+				{/each}
+				<li class="px-3.5 pt-0.5">
+					<a
+						href="/help#apple-pay"
+						class="inline-flex min-h-11 items-center text-[14px] text-link hover:underline sm:min-h-8"
+						onclick={() => (dialog.open = false)}
+					>
+						Пошаговая инструкция с каждым действием
+					</a>
+				</li>
+			</ol>
+		{/if}
+	</section>
+</div>
+
+<!-- Новый ключ отменяет прежний — спрашиваем -->
+<Dialog.Root bind:open={confirming}>
+	<Dialog.Content showCloseButton={false} class={small}>
+		<Dialog.Title class="text-[15px]">Выпустить новый ключ?</Dialog.Title>
+		<Dialog.Description class="text-[14px]">
+			Прежний сразу перестанет работать, и вернуть его нельзя. Команду на iPhone нужно будет
+			обновить.
+		</Dialog.Description>
+		<button type="button" class={dialogButton} onclick={issue} disabled={issuing}>
+			{issuing ? 'Выпускаем…' : 'Выпустить'}
+		</button>
+		<Dialog.Close class={quiet}>Оставить прежний</Dialog.Close>
+	</Dialog.Content>
+</Dialog.Root>
+
+<!-- Ключ показываем один раз -->
+<Dialog.Root
+	bind:open={showKey}
+	onOpenChange={(open) => {
+		if (!open) fresh = null;
+	}}
+>
+	<Dialog.Content showCloseButton={false} class={small}>
+		<Dialog.Title class="text-[15px]">Скопируй ключ сейчас</Dialog.Title>
+		<Dialog.Description class="text-[14px]">
+			Больше мы его не покажем. Вставь его в команду «FinTrack: отправить» на iPhone.
+		</Dialog.Description>
+		{#if fresh}
+			{@const key = fresh}
+			<p class="rounded-[8px] bg-fill p-4 text-[14px] font-medium break-all select-all">
+				{key.token}
+			</p>
+			<p class="-mt-1 text-[12px] text-pretty text-muted-foreground">
+				Адрес для команды: <span class="break-all text-foreground select-all">{key.endpoint}</span>
+				<button
+					type="button"
+					class="text-link hover:underline"
+					onclick={() => copy(key.endpoint, 'Адрес')}>Скопировать адрес</button
+				>
+			</p>
+			<button type="button" class={dialogButton} onclick={() => copy(key.token, 'Ключ')}>
+				Скопировать
+			</button>
+		{/if}
+		<Dialog.Close class={quiet}>Готово</Dialog.Close>
+	</Dialog.Content>
+</Dialog.Root>

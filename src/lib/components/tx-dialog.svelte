@@ -1,17 +1,28 @@
 <script lang="ts">
-	import FinIcon from './fin-icon.svelte';
-	import { enhance } from '$lib/busy';
+	/**
+	 * Окно «Операция» — одно на весь сайт: добавить и изменить. Сверху вид
+	 * (расход, доход, внесение), крупная сумма, под ней поля списком, как в
+	 * настройках iPhone. На телефоне выезжает снизу.
+	 *
+	 * После каждого действия — тёмный тост снизу с «Отменить»: удаляем без
+	 * вопроса «Вы уверены?». Сервер не ответил — окно остаётся открытым,
+	 * введённое на месте, в тосте «Повторить».
+	 */
+	import { untrack, type Snippet } from 'svelte';
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import { goto, invalidateAll } from '$app/navigation';
+	import { enhance, markBusy } from '$lib/busy';
+	import { actionError, postAction } from '$lib/action';
 	import toast from '$lib/toast.svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import { Label } from '$lib/components/ui/label';
-	import NativeSelect from '$lib/components/native-select.svelte';
 	import { useTxDialog, type TxType } from '$lib/tx-dialog.svelte';
-	import { cn } from '$lib/utils';
-	import { useCurrency } from '$lib/money-context';
+	import { useCurrency, useMoney } from '$lib/money-context';
 	import { currencySymbol } from '$lib/countries';
+	import { amountError as amountProblem, parseAmount } from '$lib/money';
+	import { recordedVia, submitLabel } from '$lib/tx-list';
+	import { bigAmount, bigAmountRow, dialogButton, fieldGroup, fieldRow } from '$lib/ui';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import X from '@lucide/svelte/icons/x';
 
 	type Ref = { id: string; name: string; icon: string };
 
@@ -24,221 +35,451 @@
 	} = $props();
 
 	const dialog = useTxDialog();
+	const money = useMoney();
 	// запись — в валюте страны, где сейчас ведётся учёт
 	const currency = useCurrency();
 
-	let saving = $state(false);
-	let error = $state('');
-	let amountEl = $state<HTMLInputElement | null>(null);
+	/** Где живут действия операций — окно открывается с любой страницы. */
+	const PAGE = '/transactions';
 
 	const TYPES: { value: TxType; label: string }[] = [
 		{ value: 'EXPENSE', label: 'Расход' },
 		{ value: 'INCOME', label: 'Доход' },
-		{ value: 'TRANSFER', label: 'Перевод' },
 		{ value: 'DEPOSIT', label: 'Внесение' }
 	];
 
+	/** Как плитка перетекает по дорожке — так же, как на «Категориях». */
+	const MOTION =
+		'duration-[320ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none';
+
+	let error = $state('');
+	let form = $state<HTMLFormElement | null>(null);
+	let amountEl = $state<HTMLInputElement | null>(null);
+	/** Показан тост «Не удалось сохранить» — закрыли окно, убираем и его. */
+	let failing = false;
+
+	type Fields = {
+		id: string;
+		type: TxType;
+		amount: string;
+		categoryId: string;
+		accountId: string;
+		toAccountId: string;
+		occurredAt: string;
+		note: string;
+	};
+	/** Поля, как они были при открытии: для «Отменить» после правки. */
+	let before: Fields | null = null;
+
+	const fields = (): Fields => ({
+		id: dialog.id ?? '',
+		type: dialog.type,
+		amount: dialog.amount,
+		categoryId: dialog.type === 'EXPENSE' || dialog.type === 'INCOME' ? dialog.categoryId : '',
+		accountId: dialog.accountId,
+		toAccountId: dialog.type === 'TRANSFER' ? dialog.toAccountId : '',
+		occurredAt: dialog.occurredAt,
+		note: dialog.note.trim()
+	});
+
+	const unchanged = (a: Fields, b: Fields) =>
+		parseAmount(a.amount) === parseAmount(b.amount) &&
+		(['type', 'categoryId', 'accountId', 'toAccountId', 'occurredAt', 'note'] as const).every(
+			(k) => a[k] === b[k]
+		);
+
+	const transfer = $derived(dialog.type === 'TRANSFER');
+	const typeIndex = $derived(
+		Math.max(
+			0,
+			TYPES.findIndex((t) => t.value === dialog.type)
+		)
+	);
 	const visibleCategories = $derived(categories.filter((c) => c.kind === dialog.type));
+	const amount = $derived(parseAmount(dialog.amount));
+	const amountError = $derived(amountProblem(dialog.amount));
+	const canSave = $derived(
+		amount !== null &&
+			!!dialog.accountId &&
+			(!transfer || (!!dialog.toAccountId && dialog.toAccountId !== dialog.accountId))
+	);
+	const title = $derived(
+		transfer ? (dialog.id ? 'Перевод' : 'Новый перевод') : dialog.id ? 'Операция' : 'Новая операция'
+	);
+
+	const firstOther = (id: string) => accounts.find((a) => a.id !== id)?.id ?? '';
+
+	/** Новая операция сразу с категорией — первой в списке, как в макете. */
+	function pickDefaults() {
+		if (dialog.id) return;
+		if ((dialog.type === 'EXPENSE' || dialog.type === 'INCOME') && !dialog.categoryId) {
+			dialog.categoryId = visibleCategories[0]?.id ?? '';
+		}
+		if (dialog.type === 'TRANSFER' && !dialog.toAccountId) {
+			dialog.toAccountId = firstOther(dialog.accountId);
+		}
+	}
 
 	function setType(t: TxType) {
 		if (t === dialog.type) return;
 		dialog.type = t;
 		dialog.categoryId = '';
-		if (t === 'TRANSFER' && !dialog.toAccountId) {
-			dialog.toAccountId = accounts.find((a) => a.id !== dialog.accountId)?.id ?? '';
-		}
+		pickDefaults();
 	}
 
 	$effect(() => {
-		if (!dialog.open) error = '';
+		if (dialog.open) {
+			untrack(() => {
+				error = '';
+				pickDefaults();
+				before = dialog.id ? fields() : null;
+			});
+		} else if (failing) {
+			failing = false;
+			toast.dismiss('snack');
+		}
 	});
+
+	/** Дата из поля; время записи остаётся прежним. */
+	function setDate(value: string) {
+		if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+			dialog.occurredAt = value + dialog.occurredAt.slice(10);
+		}
+	}
+
+	function failed(text: string, retry: () => unknown) {
+		failing = true;
+		toast.snack(text, {
+			mark: 'warning',
+			duration: Infinity,
+			actions: [{ label: 'Повторить', run: retry }]
+		});
+	}
+
+	async function refresh(text: string) {
+		await invalidateAll();
+		toast.snack(text, { mark: 'check' });
+	}
+
+	/** «Отменить» после записи: новая операция стирается. */
+	async function undoCreate(id: string) {
+		const result = await postAction('delete', { id }, PAGE);
+		if (result.type === 'success') await refresh('Отменено');
+		else toast.snack(actionError(result, 'Не получилось отменить'), { mark: 'warning' });
+	}
+
+	/** «Отменить» после правки: поля возвращаются, как были при открытии. */
+	async function undoEdit(prev: Fields) {
+		const result = await postAction('save', prev, PAGE);
+		if (result.type === 'success') await refresh('Отменено');
+		else toast.snack(actionError(result, 'Не получилось отменить'), { mark: 'warning' });
+	}
+
+	/** «Отменить» после удаления: операция возвращается с тем же id. */
+	async function restore(snapshot: unknown) {
+		const result = await postAction('restore', { snapshot: JSON.stringify(snapshot) }, PAGE);
+		if (result.type === 'success') await refresh('Отменено');
+		else toast.snack(actionError(result, 'Не получилось вернуть'), { mark: 'warning' });
+	}
+
+	const submit: SubmitFunction = ({ cancel }) => {
+		error = '';
+		const now = fields();
+		if (!canSave) return cancel();
+		// ничего не поменяли — просто закрываем, без пустого «Сохранено»
+		if (before && unchanged(now, before)) {
+			dialog.open = false;
+			return cancel();
+		}
+		const prev = before;
+		const sum = money(amount ?? 0);
+
+		return async ({ result }) => {
+			if (result.type === 'success') {
+				failing = false;
+				dialog.open = false;
+				await invalidateAll();
+				const id = String(result.data?.id ?? '');
+				if (prev) {
+					toast.snack('Изменения сохранены', { mark: 'check', undo: () => undoEdit(prev) });
+				} else {
+					toast.snack(`Записано: ${sum}`, {
+						mark: 'check',
+						undo: id ? () => undoCreate(id) : undefined
+					});
+				}
+			} else if (result.type === 'failure') {
+				// ошибка в полях — причина под ними, без тоста
+				error = String(result.data?.message ?? 'Проверь поля');
+			} else if (result.type === 'redirect') {
+				await goto(result.location);
+			} else {
+				failed('Не удалось сохранить', () => form?.requestSubmit());
+			}
+		};
+	};
+
+	let deleting = false;
+
+	async function remove(event?: MouseEvent) {
+		const id = dialog.id;
+		if (!id || deleting) return;
+		deleting = true;
+		error = '';
+		const button = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+		const release = button ? markBusy(button) : undefined;
+		try {
+			const result = await postAction('delete', { id }, PAGE);
+			if (result.type === 'success') {
+				failing = false;
+				const snapshot = result.data?.snapshot;
+				dialog.open = false;
+				await invalidateAll();
+				toast.snack('Операция удалена', {
+					mark: 'trash',
+					undo: snapshot ? () => restore(snapshot) : undefined
+				});
+			} else if (result.type === 'failure') {
+				error = String(result.data?.message ?? 'Не получилось удалить');
+			} else {
+				failed('Не удалось удалить', () => remove());
+			}
+		} finally {
+			deleting = false;
+			release?.();
+		}
+	}
+
+	const select =
+		'min-h-11 max-w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-5 text-right text-[16px] font-medium sm:min-h-8 sm:text-[14px] text-foreground outline-none [field-sizing:content] [text-align-last:right] focus-visible:underline';
+	const input =
+		'min-h-11 min-w-0 bg-transparent text-right text-[16px] font-medium sm:min-h-8 sm:text-[14px] text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground focus-visible:underline';
+	const big = $derived(bigAmount(dialog.amount.length));
 </script>
+
+{#snippet picker(name: string, get: () => string, set: (v: string) => void, options: Snippet)}
+	<span class="relative flex min-w-0 items-center">
+		<select {name} bind:value={get, set} class={select}>
+			{@render options()}
+		</select>
+		<ChevronDown
+			size={16}
+			strokeWidth={2}
+			class="pointer-events-none absolute right-0 text-foreground"
+		/>
+	</span>
+{/snippet}
 
 <Dialog.Root bind:open={dialog.open}>
 	<Dialog.Content
-		class="max-h-[92svh] overflow-y-auto sm:max-w-lg"
+		showCloseButton={false}
 		onOpenAutoFocus={(e) => {
 			e.preventDefault();
-			amountEl?.focus();
+			// новая — сразу печатать сумму; открытую для просмотра клавиатурой не закрываем
+			if (!dialog.id) amountEl?.focus();
 		}}
 	>
-		<Dialog.Header>
-			<Dialog.Title>{dialog.id ? 'Редактировать операцию' : 'Новая операция'}</Dialog.Title>
-		</Dialog.Header>
+		<div class="flex items-center justify-between">
+			<Dialog.Title>{title}</Dialog.Title>
+			<Dialog.Close
+				class="-mr-2.5 grid size-11 place-items-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 sm:-mr-2 sm:size-8"
+				aria-label="Закрыть"
+			>
+				<X size={16} strokeWidth={2} />
+			</Dialog.Close>
+		</div>
 
 		<form
+			bind:this={form}
 			method="POST"
-			action="/transactions?/save"
-			class="grid gap-4"
-			use:enhance={({ submitter }) => {
-				saving = true;
-				error = '';
-				const again = submitter?.getAttribute('data-again') === 'true';
-				const deleting = submitter?.getAttribute('formaction')?.endsWith('/delete') ?? false;
-				return async ({ result }) => {
-					saving = false;
-					if (result.type === 'success') {
-						toast.success(deleting ? 'Удалено' : dialog.id ? 'Сохранено' : 'Записано');
-						if (again) {
-							dialog.resetForNext();
-							amountEl?.focus();
-						} else {
-							dialog.open = false;
-						}
-						await invalidateAll();
-					} else if (result.type === 'failure') {
-						error = String(result.data?.message ?? 'Не удалось сохранить');
-					} else if (result.type === 'redirect') {
-						await goto(result.location);
-					} else {
-						error = 'Ошибка сервера, попробуй ещё раз';
-					}
-				};
-			}}
+			action="{PAGE}?/save"
+			class="flex flex-col gap-3.5"
+			use:enhance={submit}
 		>
 			{#if dialog.id}<input type="hidden" name="id" value={dialog.id} />{/if}
 			<input type="hidden" name="type" value={dialog.type} />
+			<input type="hidden" name="occurredAt" value={dialog.occurredAt} />
 
-			<div
-				class="grid h-8 grid-cols-4 rounded-[8px] bg-foreground/6 p-0.5"
-				role="radiogroup"
-				aria-label="Тип"
-			>
-				{#each TYPES as t (t.value)}
-					<button
-						type="button"
-						role="radio"
-						aria-checked={dialog.type === t.value}
-						class={cn(
-							'rounded-[6px] text-[13px] font-medium transition-colors',
-							dialog.type === t.value
-								? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-								: 'text-muted-foreground hover:text-foreground'
-						)}
-						onclick={() => setType(t.value)}
-					>
-						{t.label}
-					</button>
-				{/each}
-			</div>
-
-			<div class="grid gap-2">
-				<Label for="tx-amount">Сумма, {currencySymbol(currency())}</Label>
-				<Input
-					id="tx-amount"
-					name="amount"
-					bind:ref={amountEl}
-					bind:value={dialog.amount}
-					inputmode="decimal"
-					autocomplete="off"
-					placeholder="0"
-					required
-					class="h-12 text-2xl font-semibold tabular md:text-2xl"
-				/>
-			</div>
-
-			{#if dialog.type === 'DEPOSIT'}
-				<p class="-mt-1 text-xs text-muted-foreground">
-					Деньги, которые просто есть: остаток счёта вырастет, но в доходы и отчёты это не попадёт.
-				</p>
-			{:else if dialog.type !== 'TRANSFER'}
-				<fieldset class="grid gap-2">
-					<legend class="mb-2 text-sm font-medium">Категория</legend>
-					{#if dialog.categoryId && !visibleCategories.some((c) => c.id === dialog.categoryId)}
-						<!-- категория операции в архиве: сохраняем её, пока не выбрали другую -->
-						<input type="hidden" name="categoryId" value={dialog.categoryId} />
-						<p class="text-xs text-muted-foreground">Категория этой операции в архиве.</p>
-					{/if}
-					<div class="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto">
-						{#each visibleCategories as c (c.id)}
-							<label class="cursor-pointer">
-								<input
-									type="radio"
-									name="categoryId"
-									value={c.id}
-									bind:group={dialog.categoryId}
-									class="peer sr-only"
-								/>
-								<span
-									class="inline-flex items-center gap-1.5 rounded-full border border-border py-1 pr-2.5 pl-2 text-xs text-muted-foreground transition-colors peer-checked:border-transparent peer-checked:bg-primary/15 peer-checked:font-medium peer-checked:text-primary peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50 hover:text-foreground"
-								>
-									<FinIcon icon={c.icon} size={16} tile={false} />{c.name}
-								</span>
-							</label>
-						{/each}
-					</div>
-				</fieldset>
+			{#if !transfer}
+				<!-- Вид операции: светлая плашка перетекает по серой дорожке -->
+				<div
+					role="radiogroup"
+					aria-label="Вид операции"
+					class="relative grid grid-cols-3 rounded-full bg-fill p-[3px]"
+				>
+					<span
+						aria-hidden="true"
+						class="absolute inset-y-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full bg-thumb shadow-[0_1px_3px_rgba(0,0,0,0.08)] transition-transform {MOTION}"
+						style:transform="translateX({typeIndex * 100}%)"
+					></span>
+					{#each TYPES as t (t.value)}
+						<button
+							type="button"
+							role="radio"
+							aria-checked={dialog.type === t.value}
+							class="relative min-h-[38px] rounded-full px-1 text-[14px] text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-[26px] {dialog.type ===
+							t.value
+								? 'font-semibold'
+								: 'font-medium'}"
+							onclick={() => setType(t.value)}
+						>
+							{t.label}
+						</button>
+					{/each}
+				</div>
 			{/if}
 
-			<div class="grid gap-3 sm:grid-cols-2">
-				<div class="grid gap-2">
-					<Label for="tx-account">{dialog.type === 'TRANSFER' ? 'Со счёта' : 'Счёт'}</Label>
-					<NativeSelect id="tx-account" name="accountId" bind:value={dialog.accountId} required>
-						{#each accounts as a (a.id)}
-							<option value={a.id}>{a.name}</option>
-						{/each}
-					</NativeSelect>
-				</div>
-
-				{#if dialog.type === 'TRANSFER'}
-					<div class="grid gap-2">
-						<Label for="tx-to">На счёт</Label>
-						<NativeSelect id="tx-to" name="toAccountId" bind:value={dialog.toAccountId} required>
-							{#each accounts.filter((a) => a.id !== dialog.accountId) as a (a.id)}
-								<option value={a.id}>{a.name}</option>
-							{/each}
-						</NativeSelect>
-					</div>
-				{/if}
-
-				<div class="grid gap-2">
-					<Label for="tx-when">Дата и время</Label>
-					<Input
-						id="tx-when"
-						name="occurredAt"
-						type="datetime-local"
-						bind:value={dialog.occurredAt}
+			<!-- Сумма: поле растёт по ширине цифр, значок валюты — следом, приглушённый -->
+			<div class="flex flex-col gap-1">
+				<label class={bigAmountRow}>
+					<span class="sr-only">Сумма, {currencySymbol(currency())}</span>
+					<input
+						bind:this={amountEl}
+						bind:value={dialog.amount}
+						name="amount"
+						inputmode="decimal"
+						autocomplete="off"
+						placeholder="0"
 						required
+						aria-invalid={amountError ? 'true' : undefined}
+						aria-describedby={amountError ? 'tx-amount-error' : undefined}
+						class="{big} min-w-[1ch] bg-transparent text-right tabular-nums caret-primary outline-none placeholder:text-soft"
+						style:width="{Math.max(1, dialog.amount.length) + 0.15}ch"
 					/>
-				</div>
+					<span class="{big} shrink-0 text-soft">{currencySymbol(currency())}</span>
+				</label>
+				{#if amountError}
+					<p id="tx-amount-error" class="text-center text-[13px] text-warn">{amountError}</p>
+				{/if}
 			</div>
 
-			<div class="grid gap-2">
-				<Label for="tx-note">Комментарий</Label>
-				<Input
-					id="tx-note"
-					name="note"
-					bind:value={dialog.note}
-					maxlength={500}
-					placeholder="Например: АТБ, хлеб и молоко"
-				/>
+			<!-- Поля списком: подпись слева, значение справа -->
+			<div class={fieldGroup}>
+				{#if transfer}
+					<label class="{fieldRow} pr-2">
+						Откуда
+						{#snippet fromOptions()}
+							{#if !accounts.some((a) => a.id === dialog.accountId)}
+								<option value={dialog.accountId}>Счёт в архиве</option>
+							{/if}
+							{#each accounts as a (a.id)}
+								<option value={a.id}>{a.name}</option>
+							{/each}
+						{/snippet}
+						{@render picker(
+							'accountId',
+							() => dialog.accountId,
+							(v) => (dialog.accountId = v),
+							fromOptions
+						)}
+					</label>
+					<label class="{fieldRow} pr-2">
+						Куда
+						{#snippet toOptions()}
+							{#if dialog.toAccountId && !accounts.some((a) => a.id === dialog.toAccountId)}
+								<option value={dialog.toAccountId}>Счёт в архиве</option>
+							{/if}
+							{#each accounts as a (a.id)}
+								<option value={a.id} disabled={a.id === dialog.accountId}>{a.name}</option>
+							{/each}
+						{/snippet}
+						{@render picker(
+							'toAccountId',
+							() => dialog.toAccountId,
+							(v) => (dialog.toAccountId = v),
+							toOptions
+						)}
+					</label>
+				{:else}
+					{#if dialog.type !== 'DEPOSIT'}
+						<label class="{fieldRow} pr-2">
+							Категория
+							{#snippet categoryOptions()}
+								{#if dialog.categoryId && !visibleCategories.some((c) => c.id === dialog.categoryId)}
+									<!-- категория операции в архиве: сохраняем её, пока не выбрали другую -->
+									<option value={dialog.categoryId}>Категория в архиве</option>
+								{/if}
+								{#each visibleCategories as c (c.id)}
+									<option value={c.id}>{c.name}</option>
+								{/each}
+								<option value="">Без категории</option>
+							{/snippet}
+							{@render picker(
+								'categoryId',
+								() => dialog.categoryId,
+								(v) => (dialog.categoryId = v),
+								categoryOptions
+							)}
+						</label>
+					{/if}
+					<label class="{fieldRow} pr-2">
+						Счёт
+						{#snippet accountOptions()}
+							{#if !accounts.some((a) => a.id === dialog.accountId)}
+								<option value={dialog.accountId}>Счёт в архиве</option>
+							{/if}
+							{#each accounts as a (a.id)}
+								<option value={a.id}>{a.name}</option>
+							{/each}
+						{/snippet}
+						{@render picker(
+							'accountId',
+							() => dialog.accountId,
+							(v) => (dialog.accountId = v),
+							accountOptions
+						)}
+					</label>
+				{/if}
+
+				<label class="{fieldRow} pr-3">
+					Дата
+					<input
+						type="date"
+						required
+						value={dialog.occurredAt.slice(0, 10)}
+						oninput={(e) => setDate(e.currentTarget.value)}
+						class="{input} tabular-nums"
+					/>
+				</label>
+
+				<label class="{fieldRow} pr-3">
+					Комментарий
+					<input
+						name="note"
+						bind:value={dialog.note}
+						maxlength={500}
+						autocomplete="off"
+						placeholder="Необязательно"
+						class="{input} flex-1"
+					/>
+				</label>
 			</div>
 
 			{#if error}
-				<p class="text-sm text-destructive" role="alert">{error}</p>
+				<p class="-mt-2 text-center text-[13px] text-warn" role="alert">{error}</p>
+			{:else if dialog.id && dialog.source}
+				<p class="-mt-2 text-center text-[12px] text-muted-foreground">
+					{recordedVia(dialog.source, dialog.time)}
+				</p>
+			{:else if dialog.type === 'DEPOSIT'}
+				<p class="-mt-2 text-center text-[12px] text-muted-foreground">
+					Остаток счёта вырастет, но в доходы и отчёты это не попадёт.
+				</p>
 			{/if}
 
-			<div class="flex flex-wrap items-center gap-2 pt-1">
-				<Button type="submit" disabled={saving} class="min-w-28">Сохранить</Button>
-				{#if !dialog.id}
-					<Button type="submit" variant="outline" disabled={saving} data-again="true">
-						Сохранить и ещё
-					</Button>
-				{/if}
+			<div class="flex flex-col gap-1">
+				<button type="submit" disabled={!canSave} class={dialogButton}>
+					{dialog.id ? 'Сохранить' : submitLabel(dialog.type, amount ? money(amount) : null)}
+				</button>
+
 				{#if dialog.id}
-					<Button
-						type="submit"
-						variant="destructive"
-						class="ml-auto"
-						disabled={saving}
-						formaction="/transactions?/delete"
-						formnovalidate
-						onclick={(e) => {
-							if (!confirm('Удалить операцию? Это нельзя отменить.')) e.preventDefault();
-						}}
+					<button
+						type="button"
+						class="-mb-2 inline-flex min-h-11 w-full items-center justify-center rounded-full px-3 text-[13px] font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-8"
+						onclick={remove}
 					>
-						Удалить
-					</Button>
+						Удалить операцию
+					</button>
 				{/if}
 			</div>
 		</form>

@@ -16,6 +16,30 @@ const inRange = (r: Range) => ({ gte: r.start, lt: r.end });
 /** Записи страны ledger — для where у Prisma. */
 export const inLedger = (l: Ledger) => ({ country: l.country, currency: l.currency });
 
+/**
+ * Число операций по категории или счёту из groupBy по [ключ, country, currency]:
+ * `here` — в стране учёта (это и показываем: «104 операции» — как в остальных
+ * цифрах страницы), `all` — во всех странах (удаление затрагивает все).
+ */
+export function countsByLedger<T extends { country: string; currency: string }>(
+	rows: readonly (T & { _count: { _all: number } })[],
+	key: (row: T) => string | null,
+	ledger: Ledger
+): { here: Map<string, number>; all: Map<string, number> } {
+	const here = new Map<string, number>();
+	const all = new Map<string, number>();
+	for (const row of rows) {
+		const id = key(row);
+		if (id === null) continue;
+		const n = row._count._all;
+		all.set(id, (all.get(id) ?? 0) + n);
+		if (row.country === ledger.country && row.currency === ledger.currency) {
+			here.set(id, (here.get(id) ?? 0) + n);
+		}
+	}
+	return { here, all };
+}
+
 /** Сумма доходов и расходов за период (переводы и внесения не считаются). */
 export async function totalsByType(
 	db: PrismaClient,
@@ -80,6 +104,66 @@ export async function totalsByMonth(
 		out.set(r.month, cell);
 	}
 	return out;
+}
+
+/** «2026-12-23» → { income, expense } по дням в часовом поясе пользователя (Аналитика по датам). */
+export async function totalsByDayKey(
+	db: PrismaClient,
+	userId: string,
+	tz: string,
+	range: Range,
+	ledger: Ledger
+): Promise<Map<string, { income: number; expense: number }>> {
+	const rows = await db.$queryRaw<{ day: string; type: string; total: number }[]>`
+		SELECT to_char("occurredAt" AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day,
+		       "type"::text AS type,
+		       SUM("amount")::float8 AS total
+		FROM "Transaction"
+		WHERE "userId" = ${userId}
+		  AND "country" = ${ledger.country} AND "currency" = ${ledger.currency}
+		  AND "occurredAt" >= ${range.start} AND "occurredAt" < ${range.end}
+		  AND "type" IN ('INCOME', 'EXPENSE')
+		GROUP BY 1, 2`;
+
+	const out = new Map<string, { income: number; expense: number }>();
+	for (const r of rows) {
+		const cell = out.get(r.day) ?? { income: 0, expense: 0 };
+		if (r.type === 'INCOME') cell.income = Number(r.total);
+		else cell.expense = Number(r.total);
+		out.set(r.day, cell);
+	}
+	return out;
+}
+
+/** Дни с операциями (любыми) с даты since — точки в календаре выбора дат. */
+export async function activeDayKeys(
+	db: PrismaClient,
+	userId: string,
+	tz: string,
+	since: Date,
+	ledger: Ledger
+): Promise<string[]> {
+	const rows = await db.$queryRaw<{ day: string }[]>`
+		SELECT DISTINCT to_char("occurredAt" AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day
+		FROM "Transaction"
+		WHERE "userId" = ${userId}
+		  AND "country" = ${ledger.country} AND "currency" = ${ledger.currency}
+		  AND "occurredAt" >= ${since}`;
+	return rows.map((r) => r.day).sort();
+}
+
+/** Сумма внесений за период: остатки выросли, но в доходы это не идёт. */
+export async function depositsTotal(
+	db: PrismaClient,
+	userId: string,
+	range: Range,
+	ledger: Ledger
+): Promise<number> {
+	const row = await db.transaction.aggregate({
+		where: { userId, ...inLedger(ledger), occurredAt: inRange(range), type: 'DEPOSIT' },
+		_sum: { amount: true }
+	});
+	return row._sum.amount ?? 0;
 }
 
 /** Сводная таблица «категория × месяц»: `${categoryId}|${month}` → сумма. */

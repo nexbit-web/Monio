@@ -1,21 +1,6 @@
-<script lang="ts">
-	/**
-	 * Операции таблицей, как списки в CRM: сетка с линиями по каждой клетке,
-	 * шапка на ступень темнее, строки по 36 px. Дни — строками-группами, как
-	 * группы статусов в ClickUp: дата, число операций и итог дня справа.
-	 */
-	import { dayHeading, formatTime } from '$lib/date';
-	import { bodyRow, cell, headRow, table } from '$lib/table';
-	import { cn } from '$lib/utils';
-	import FinIcon from './fin-icon.svelte';
-	import TelegramLogo from './telegram-logo.svelte';
-	import Monitor from '@lucide/svelte/icons/monitor';
-	import ApplePayLogo from './apple-pay-logo.svelte';
-	import { useMoney } from '$lib/money-context';
-	import { signOf } from '$lib/tx-dialog.svelte';
-
-	type Ref = { id: string; name: string; icon: string } | null;
-	type Row = {
+<script lang="ts" module>
+	export type Ref = { id: string; name: string; icon: string } | null;
+	export type Row = {
 		id: string;
 		type: 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'DEPOSIT';
 		amount: number;
@@ -26,117 +11,156 @@
 		account: NonNullable<Ref>;
 		toAccount: Ref;
 	};
+</script>
+
+<script lang="ts">
+	/**
+	 * Операции по дням. Над каждым
+	 * днём — его итоги («Потрачено 7,87 €»), сам день — серая карточка
+	 * (скругление 12) со строками 36 px, текст 14, значок категории 18.
+	 * Шапка колонок одна на весь список: время 10 %, категория 26 %,
+	 * комментарий 20 %, счёт 14 %, источник 15 %, сумма 15 %.
+	 *
+	 * Узко (телефон, меньше 672 px по ширине блока) колонок три: время,
+	 * категория с подписью «Lidl · Карта» и значком источника под ней, сумма;
+	 * строка 48 px.
+	 */
+	import { dayHeading, formatTime } from '$lib/date';
+	import { dayTotalParts, SOURCE_LABEL, type DayTotals } from '$lib/tx-list';
+	import { useMoney } from '$lib/money-context';
+	import { signOf } from '$lib/tx-dialog.svelte';
+	import TxGlyph from './ds/tx-glyph.svelte';
+	import SourceIcon from './ds/source-icon.svelte';
 
 	let {
 		groups,
+		days,
 		tz,
+		onlyTransfers = false,
 		onedit
 	}: {
-		groups: { key: string; items: Row[]; net: number }[];
+		groups: { key: string; items: Row[] }[];
+		days: Record<string, DayTotals>;
 		tz: string;
+		/** вкладка «Переводы»: над днём — сколько переведено */
+		onlyTransfers?: boolean;
 		onedit: (row: Row) => void;
 	} = $props();
 	const money = useMoney();
 
-	const columns =
-		'grid-cols-[60px_minmax(200px,1.2fr)_minmax(180px,1.5fr)_minmax(150px,0.9fr)_112px_132px]';
-	const HEADERS = ['Время', 'Категория', 'Комментарий', 'Счёт', 'Источник'];
+	/** Колонки: узко — время, категория, сумма; широко — ещё комментарий, счёт, источник. */
+	const columns = 'grid grid-cols-[22fr_48fr_30fr] @2xl:grid-cols-[10fr_26fr_20fr_14fr_15fr_15fr]';
+	const wide = 'hidden min-w-0 items-center pl-3 @2xl:flex';
+
+	const title = (r: Row) =>
+		r.type === 'TRANSFER'
+			? 'Перевод'
+			: r.type === 'DEPOSIT'
+				? 'Внесение'
+				: (r.category?.name ?? 'Без категории');
+
+	const accountText = (r: Row) =>
+		r.type === 'TRANSFER' ? `${r.account.name} → ${r.toAccount?.name ?? '?'}` : r.account.name;
+
+	/** Подпись под категорией на телефоне: «Lidl · Карта». */
+	const under = (r: Row) => [r.note, accountText(r)].filter(Boolean).join(' · ');
 </script>
 
-<!-- Таблица прижата к краям панели, как в CRM. -->
-<div class="-mr-2 -ml-3 overflow-x-auto">
-	<div class="min-w-205 {table}" role="table" aria-label="Операции">
-		<div class="{headRow} {columns}" role="row">
-			{#each HEADERS as header (header)}
-				<div class={cell} role="columnheader">{header}</div>
-			{/each}
-			<div class="{cell} justify-end" role="columnheader">Сумма</div>
-		</div>
+<div class="@container flex flex-col gap-4">
+	<!-- шапка колонок — одна над всеми днями; на телефоне её нет -->
+	<div class="{columns} -mb-2 text-[12px] text-muted-foreground @max-2xl:hidden" aria-hidden="true">
+		<span class="pl-3.5">Время</span>
+		<span class="pl-3">Категория</span>
+		<span class={wide}>Комментарий</span>
+		<span class={wide}>Счёт</span>
+		<span class={wide}>Источник</span>
+		<span class="pr-3.5 text-right">Сумма</span>
+	</div>
 
-		{#each groups as g (g.key)}
+	{#each groups as g (g.key)}
+		{@const heading = dayHeading(g.key, tz)}
+		{@const parts = days[g.key] ? dayTotalParts(days[g.key], onlyTransfers) : []}
+		<section aria-label={heading} class="flex flex-col gap-1.5">
 			<div
-				class="flex h-9 items-center gap-2 border-b border-border px-3 text-[12px]"
-				role="row"
-				aria-label={dayHeading(g.key, tz)}
+				class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 pr-1 pl-1 @2xl:pr-3.5"
 			>
-				<span
-					class="inline-flex h-5.5 items-center rounded-[6px] bg-foreground/6 px-2 font-semibold"
-				>
-					{dayHeading(g.key, tz)}
-				</span>
-				<span class="text-muted-foreground tabular-nums">{g.items.length}</span>
-				{#if g.net !== 0}
-					<span
-						class={cn(
-							'ml-auto pr-0.5 font-semibold tabular-nums',
-							g.net > 0 ? 'text-signal-green' : 'text-muted-foreground'
-						)}
+				<h2 class="text-[14px] font-semibold">{heading}</h2>
+				{#if parts.length}
+					<p
+						class="flex flex-wrap gap-x-5 gap-y-0.5 text-[13px] text-muted-foreground tabular-nums"
 					>
-						{money(g.net, { sign: true })}
-					</span>
+						{#each parts as p (p.label)}
+							<span class="whitespace-nowrap">
+								{p.label}
+								<span class="font-medium {p.tone === 'plus' ? 'text-income' : 'text-foreground'}">
+									{money(p.amount)}
+								</span>
+							</span>
+						{/each}
+					</p>
 				{/if}
 			</div>
 
-			{#each g.items as r (r.id)}
-				<button type="button" class="{bodyRow} {columns}" role="row" onclick={() => onedit(r)}>
-					<span class="{cell} text-muted-foreground tabular-nums" role="cell">
-						{formatTime(r.occurredAt, tz)}
-					</span>
+			<ul class="divide-y divide-border overflow-hidden rounded-[12px] bg-block">
+				{#each g.items as r (r.id)}
+					<li>
+						<button
+							type="button"
+							class="{columns} min-h-12 w-full items-center py-1 text-left text-[14px] leading-5 transition-colors outline-none hover:bg-fill focus-visible:bg-fill/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset @2xl:min-h-9 @2xl:py-0"
+							onclick={() => onedit(r)}
+						>
+							<span class="pl-3.5 text-muted-foreground tabular-nums">
+								{formatTime(r.occurredAt, tz)}
+							</span>
 
-					<span class="{cell} gap-2" role="cell">
-						<FinIcon
-							icon={r.type === 'DEPOSIT' ? 'moneybag' : r.category?.icon}
-							transfer={r.type === 'TRANSFER'}
-							size={22}
-						/>
-						{#if r.type === 'TRANSFER'}
-							<span class="truncate font-medium">Перевод</span>
-						{:else if r.type === 'DEPOSIT'}
-							<span class="truncate font-medium">Внесение</span>
-						{:else if r.category}
-							<span class="truncate font-medium">{r.category.name}</span>
-						{:else}
-							<span class="truncate text-muted-foreground italic">Без категории</span>
-						{/if}
-					</span>
+							<span class="flex min-w-0 items-center gap-2.5 pl-3">
+								<TxGlyph type={r.type} icon={r.category?.icon} size={18} />
+								<span class="flex min-w-0 flex-col">
+									<span
+										class="truncate font-medium {r.category ||
+										r.type === 'TRANSFER' ||
+										r.type === 'DEPOSIT'
+											? ''
+											: 'text-muted-foreground'}"
+									>
+										{title(r)}
+									</span>
+									<span
+										class="flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground @2xl:hidden"
+									>
+										<span class="truncate">{under(r)}</span>
+										<span class="flex shrink-0" title={SOURCE_LABEL[r.source]}>
+											<SourceIcon source={r.source} />
+										</span>
+									</span>
+								</span>
+							</span>
 
-					<span class="{cell} text-muted-foreground" role="cell">
-						<span class="truncate">{r.note || '—'}</span>
-					</span>
+							<span class="{wide} text-muted-foreground">
+								<span class="truncate">{r.note ?? ''}</span>
+							</span>
+							<span class="{wide} text-muted-foreground">
+								<span class="truncate">{accountText(r)}</span>
+							</span>
+							<span class="{wide} gap-2 text-muted-foreground">
+								<SourceIcon source={r.source} size={16} />
+								<span class="truncate">{SOURCE_LABEL[r.source]}</span>
+							</span>
 
-					<span class="{cell} gap-1.5" role="cell">
-						{#if r.type === 'TRANSFER'}
-							<span class="truncate">{r.account?.name ?? '?'} → {r.toAccount?.name ?? '?'}</span>
-						{:else}
-							<FinIcon icon={r.account?.icon} size={14} tile={false} />
-							<span class="truncate">{r.account?.name ?? ''}</span>
-						{/if}
-					</span>
-
-					<span class="{cell} gap-1.5 text-muted-foreground" role="cell">
-						{#if r.source === 'TELEGRAM'}
-							<TelegramLogo size={15} /> <span class="text-foreground">Telegram</span>
-						{:else if r.source === 'APPLE_PAY'}
-							<ApplePayLogo size={15} />
-							<span class="text-foreground">Apple Pay</span>
-						{:else}
-							<Monitor size={13} class="shrink-0" /> Вручную
-						{/if}
-					</span>
-
-					<span
-						class={cn(
-							cell,
-							'justify-end font-semibold tabular-nums',
-							r.type === 'INCOME' && 'text-signal-green',
-							(r.type === 'TRANSFER' || r.type === 'DEPOSIT') && 'text-muted-foreground'
-						)}
-						role="cell"
-					>
-						{signOf(r.type)}{money(r.amount)}
-					</span>
-				</button>
-			{/each}
-		{/each}
-	</div>
+							<span
+								class="pr-3.5 text-right text-[14px] font-medium whitespace-nowrap tabular-nums {r.type ===
+								'INCOME'
+									? 'text-income'
+									: r.type === 'TRANSFER'
+										? 'text-muted-foreground'
+										: ''}"
+							>
+								{signOf(r.type)}{money(r.amount, { fixed: true })}
+							</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/each}
 </div>

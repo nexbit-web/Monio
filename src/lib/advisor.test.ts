@@ -1,20 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import {
 	analyze,
-	fromUsd,
-	toUsd,
-	toUsdUp,
+	goalRates,
+	loadAdvice,
+	loadGoal,
 	type AdvisorCategory,
 	type AdvisorInput,
-	type MonthCell
+	type AdvisorSource,
+	type MonthCell,
+	type UsdRates
 } from './advisor.ts';
+import type { GoalChange, GoalPlan } from './goal.ts';
 
 /** 17 ноября 2026, 14:00 по Киеву: 17-й день из 30. */
 const NOW = new Date('2026-11-17T12:00:00Z');
 const TZ = 'Europe/Kyiv';
 const uah = (n: number) => n * 100;
-/** курс 40 ₴ за $1: цель $100 = 4 000 ₴ */
-const RATES = { current: 40, date: '2026-11-17', monthEnd: {} };
+/** курс 40 ₴ за $1: цель 100 $ = 4 000 ₴ */
+const USD_RATES: UsdRates = { current: 40, date: '2026-11-17', monthEnd: {} };
+const RATES = { USD: USD_RATES };
+/** цель 100 $, своих ещё не ставили */
+const plan = (changes: GoalChange[] = [], base = 100): GoalPlan => ({
+	base: { value: base, currency: 'USD' },
+	changes
+});
 
 const cat = (
 	id: string,
@@ -74,44 +83,186 @@ function input(over: Partial<AdvisorInput> = {}): AdvisorInput {
 		saved: new Map(),
 		categories: CATS,
 		firstTxAt: new Date('2026-07-01T09:00:00Z'),
-		goalUsd: 100,
+		goals: plan(),
 		rates: RATES,
 		...over
 	};
 }
 
-describe('доллары', () => {
-	it('цель в гривнах — до целой гривны по курсу', () => {
-		expect(fromUsd(100, 45.3918)).toBe(uah(4_539));
-		expect(fromUsd(100, 40)).toBe(uah(4_000));
-	});
-
-	it('отложено — вниз, чтобы «почти» не выглядело выполненным', () => {
-		expect(toUsd(uah(4_520), 45.39)).toBe(99);
-		// ровно цель, округлённая до гривны, — ровно $100
-		expect(toUsd(fromUsd(100, 45.3918), 45.3918)).toBe(100);
-		expect(toUsd(uah(264), 45.39)).toBe(5);
-	});
-
-	it('не хватило — вверх, но не меньше $1', () => {
-		expect(toUsdUp(uah(19), 45.39)).toBe(1);
-		expect(toUsdUp(uah(2_700), 45)).toBe(60);
-	});
-});
-
 describe('цель', () => {
-	it('$100 по сегодняшнему курсу НБУ', () => {
+	it('100 $ по сегодняшнему курсу НБУ', () => {
 		expect(analyze(input()).goal).toEqual({
-			usd: 100,
+			value: 100,
+			currency: 'USD',
 			rate: 40,
 			rateDate: '2026-11-17',
 			amount: uah(4_000)
 		});
 	});
 
-	it('своя сумма из настроек; ноль — по умолчанию $100', () => {
-		expect(analyze(input({ goalUsd: 150 })).goal.amount).toBe(uah(6_000));
-		expect(analyze(input({ goalUsd: 0 })).goal.usd).toBe(100);
+	it('старая сумма в долларах; ноль — по умолчанию 100 $', () => {
+		expect(analyze(input({ goals: plan([], 150) })).goal.amount).toBe(uah(6_000));
+		expect(analyze(input({ goals: plan([], 0) })).goal.value).toBe(100);
+	});
+
+	it('в валюте учёта — без курса: 5 000 ₴ — это 5 000 ₴', () => {
+		const a = analyze(
+			input({
+				goals: plan([{ month: '2026-11', value: 5_000, currency: 'UAH' }]),
+				rates: { ...RATES, UAH: { current: 1, date: '2026-11-17', monthEnd: {} } }
+			})
+		);
+		expect(a.goal).toMatchObject({ value: 5_000, currency: 'UAH', rate: 1, amount: uah(5_000) });
+	});
+
+	it('в другой валюте — по её курсу: 100 CHF по 50 ₴ = 5 000 ₴', () => {
+		const a = analyze(
+			input({
+				goals: plan([{ month: '2026-11', value: 100, currency: 'CHF' }]),
+				rates: { ...RATES, CHF: { current: 50, date: '2026-11-17', monthEnd: {} } }
+			})
+		);
+		expect(a.goal).toMatchObject({ value: 100, currency: 'CHF', amount: uah(5_000) });
+		expect(a.month.remaining).toBe(uah(5_000));
+	});
+
+	it('действует и в следующих месяцах, пока не поменяли', () => {
+		const goals = plan([{ month: '2026-09', value: 120, currency: 'USD' }]);
+		expect(analyze(input({ goals })).goal.value).toBe(120);
+	});
+});
+
+describe('прошлые месяцы — по цели, которая была тогда', () => {
+	const goals = plan([
+		{ month: '2026-10', value: 150, currency: 'USD' },
+		{ month: '2026-11', value: 100, currency: 'CHF' }
+	]);
+	const a = analyze(
+		input({
+			goals,
+			saved: new Map([
+				['2026-09', uah(4_000)],
+				['2026-10', uah(5_000)]
+			]),
+			rates: {
+				USD: { ...USD_RATES, monthEnd: { '2026-09': 40, '2026-10': 40 } },
+				CHF: { current: 50, date: '2026-11-17', monthEnd: {} }
+			}
+		})
+	);
+	const month = (key: string) => a.history.find((h) => h.key === key)!;
+
+	it('сейчас — новая цель', () => {
+		expect(a.goal).toMatchObject({ value: 100, currency: 'CHF', amount: uah(5_000) });
+	});
+
+	it('октябрь — 150 $, а не нынешние 100 CHF', () => {
+		expect(month('2026-10')).toMatchObject({
+			target: { value: 150, currency: 'USD' },
+			goal: uah(6_000),
+			met: false
+		});
+	});
+
+	it('сентябрь — ещё старые 100 $: 4 000 ₴ выполнили', () => {
+		expect(month('2026-09')).toMatchObject({
+			target: { value: 100, currency: 'USD' },
+			goal: uah(4_000),
+			met: true
+		});
+	});
+});
+
+describe('курсы для цели', () => {
+	const NOV = ['2026-11', '2026-10'];
+	const perUsd: Record<string, UsdRates> = {
+		UAH: { current: 40, date: '2026-11-17', monthEnd: { '2026-11': 40, '2026-10': 41 } },
+		CHF: { current: 0.8, date: '2026-11-16', monthEnd: { '2026-11': 0.8, '2026-10': 0.82 } },
+		EUR: { current: 0.9, date: '2026-11-17', monthEnd: { '2026-11': 0.9 } }
+	};
+	const asked: string[] = [];
+	const source = {
+		async usdRates(_now: Date, code: string) {
+			asked.push(code);
+			return perUsd[code];
+		}
+	};
+
+	it('та же валюта — 1, без запросов', async () => {
+		asked.length = 0;
+		const r = await goalRates(source, NOW, TZ, 'UAH', ['UAH'], NOV);
+		expect(r.UAH.current).toBe(1);
+		expect(r.UAH.monthEnd['2026-10']).toBe(1);
+		expect(asked).toEqual([]);
+	});
+
+	it('доллар — курс валюты учёта к доллару', async () => {
+		const r = await goalRates(source, NOW, TZ, 'UAH', ['USD'], NOV);
+		expect(r.USD).toEqual(perUsd.UAH);
+	});
+
+	it('франк при учёте в гривнах — через доллар: 40 / 0,8 = 50 ₴', async () => {
+		const r = await goalRates(source, NOW, TZ, 'UAH', ['CHF'], NOV);
+		expect(r.CHF.current).toBeCloseTo(50);
+		expect(r.CHF.monthEnd['2026-10']).toBeCloseTo(41 / 0.82);
+		// день курса — более старый из двух
+		expect(r.CHF.date).toBe('2026-11-16');
+	});
+
+	it('учёт в долларах, цель в евро — сколько долларов за 1 €', async () => {
+		const r = await goalRates(source, NOW, TZ, 'USD', ['EUR'], NOV);
+		expect(r.EUR.current).toBeCloseTo(1 / 0.9);
+	});
+
+	it('одной из валют нет — курс примерный (date: null)', async () => {
+		const r = await goalRates(
+			{ usdRates: async () => ({ current: 45, date: null, monthEnd: {} }) },
+			NOW,
+			TZ,
+			'UAH',
+			['USD'],
+			NOV
+		);
+		expect(r.USD.date).toBeNull();
+	});
+});
+
+describe('загрузка', () => {
+	const source = (goals: GoalPlan): AdvisorSource => ({
+		categories: async () => CATS,
+		monthCells: async () => HISTORY,
+		savedByMonth: async () => new Map([['2026-11', uah(1_000)]]),
+		firstTxAt: async () => new Date('2026-07-01T09:00:00Z'),
+		goalPlan: async () => goals,
+		usdRates: async (_now, code) =>
+			code === 'UAH'
+				? { current: 40, date: '2026-11-17', monthEnd: {} }
+				: { current: 0.8, date: '2026-11-17', monthEnd: {} }
+	});
+	const user = { id: 'u', tz: TZ, ledger: { country: 'UA', currency: 'UAH' } };
+
+	it('совет — по цели в её валюте', async () => {
+		const goals = plan([{ month: '2026-11', value: 100, currency: 'CHF' }]);
+		const a = await loadAdvice(source(goals), user, NOW);
+		expect(a.goal).toMatchObject({ value: 100, currency: 'CHF', amount: uah(5_000) });
+		expect(a.month.remaining).toBe(uah(4_000));
+		// октябрь — ещё старые 100 $
+		expect(a.history[0]).toMatchObject({ key: '2026-10', target: { currency: 'USD' } });
+	});
+
+	it('только цель месяца — для бота', async () => {
+		const goals = plan([{ month: '2026-11', value: 5_000, currency: 'UAH' }]);
+		expect(await loadGoal(source(goals), user, '2026-11', NOW)).toMatchObject({
+			value: 5_000,
+			currency: 'UAH',
+			rate: 1,
+			amount: uah(5_000)
+		});
+		expect(await loadGoal(source(goals), user, '2026-10', NOW)).toMatchObject({
+			value: 100,
+			currency: 'USD',
+			amount: uah(4_000)
+		});
 	});
 });
 
@@ -249,7 +400,7 @@ describe('итоги прошлых месяцев', () => {
 		past({
 			cells: [...typicalMonth('2026-08'), ...typicalMonth('2026-09'), ...cells],
 			saved: new Map([['2026-10', uah(saved)]]),
-			rates: { ...RATES, monthEnd }
+			rates: { USD: { ...USD_RATES, monthEnd } }
 		})[0];
 
 	it('цель — по курсу на конец месяца; отложил больше — выполнено', () => {

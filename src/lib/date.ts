@@ -8,16 +8,6 @@
 export const DEFAULT_TZ = 'Europe/Kyiv';
 export const DAY_MS = 86_400_000;
 
-export const TIMEZONES = [
-	{ id: 'Europe/Kyiv', label: 'Киев (UTC+2/+3)' },
-	{ id: 'Europe/Warsaw', label: 'Варшава (UTC+1/+2)' },
-	{ id: 'Europe/Berlin', label: 'Берлин (UTC+1/+2)' },
-	{ id: 'Europe/London', label: 'Лондон (UTC+0/+1)' },
-	{ id: 'Europe/Moscow', label: 'Москва (UTC+3)' },
-	{ id: 'Asia/Tbilisi', label: 'Тбилиси (UTC+4)' },
-	{ id: 'America/New_York', label: 'Нью-Йорк (UTC−5/−4)' }
-] as const;
-
 /** Русские названия городов для частых поясов; остальные — как в имени пояса. */
 const ZONE_CITY: Record<string, string> = {
 	'Europe/Kyiv': 'Киев',

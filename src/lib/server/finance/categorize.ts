@@ -15,6 +15,7 @@
  * — это Дом и быт, а не Продукты; одно «250 атб» — по-прежнему Продукты.
  */
 import { iconKey } from '../../icon-keys.ts';
+import { normalize } from '../../keywords.ts';
 import { GOODS } from './goods.ts';
 
 export type Matchable = {
@@ -25,16 +26,8 @@ export type Matchable = {
 	icon?: string;
 };
 
-/** Нижний регистр, ё→е и украинские буквы → русские, чтобы «таксі» совпало с «такси». */
-export function normalize(s: string): string {
-	return s
-		.toLowerCase()
-		.replace(/ё/g, 'е')
-		.replace(/[ії]/g, 'и')
-		.replace(/є/g, 'е')
-		.replace(/ґ/g, 'г')
-		.replace(/[’'`ʼ]/g, '');
-}
+// Нормализация общая с сайтом: окно категории чистит слова так же, как бот.
+export { normalize };
 
 export function tokens(s: string): string[] {
 	return normalize(s)

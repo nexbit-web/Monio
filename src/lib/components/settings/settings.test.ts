@@ -3,17 +3,15 @@ import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import type { SettingsData } from '$lib/settings';
 import Wrap from './testing/wrap.svelte';
-import Profile from './profile.svelte';
-import Region from './region.svelte';
-import Security from './security.svelte';
+import General from './general.svelte';
+import Account from './account.svelte';
 import Telegram from './telegram.svelte';
-import Advisor from './advisor.svelte';
 import ApplePay from './apple-pay.svelte';
 
 const DATA: SettingsData = {
 	profile: { name: 'Аня', email: 'anya@example.com' },
 	region: { country: 'PL', timezone: 'Europe/Warsaw' },
-	reports: { weekly: true, monthly: false, goalUsd: 100 },
+	reports: { weekly: true, monthly: false },
 	security: { sessions: 2, knownPassword: true, demoEmail: false },
 	telegram: {
 		configured: true,
@@ -33,52 +31,60 @@ const DATA: SettingsData = {
 const html = (page: Component<{ data: SettingsData }>, data = DATA) =>
 	render(Wrap, { props: { page, data } }).body;
 
-describe('страницы окна настроек', () => {
-	it('формы отправляются в действия /settings', () => {
-		expect(html(Profile)).toContain('action="/settings?/profile"');
-		expect(html(Region)).toContain('action="/settings?/country"');
-		expect(html(Security)).toContain('action="/settings?/security"');
-		expect(html(Advisor)).toContain('action="/settings?/reports"');
-		expect(html(Telegram)).toContain('action="/settings?/telegramUnlink"');
-		expect(html(ApplePay)).toContain('action="/settings?/applePayToken"');
+describe('разделы окна настроек', () => {
+	it('общие: тема, страна и пояс, выгрузка', () => {
+		const body = html(General);
+		expect(body).toContain('Как в системе');
+		expect(body).toContain('Польша, zł');
+		expect(body).toMatch(/<option value="Europe\/Warsaw"[^>]*>Варшава \(UTC\+[12]\)<\/option>/);
+		expect(body).toContain('Все операции: Польша');
+		expect(body).toContain('href="/transactions/export?m=all"');
 	});
 
-	it('Apple Pay: не подключено — выпустить токен; подключено — дата и отключение', () => {
+	it('пояс из другой страны остаётся в списке', () => {
+		const body = html(General, { ...DATA, region: { country: 'PL', timezone: 'Europe/Kyiv' } });
+		expect(body).toContain('value="Europe/Warsaw"');
+		expect(body).toContain('value="Europe/Kyiv"');
+	});
+
+	it('аккаунт: имя, почта, предупреждение о пароле, устройства', () => {
+		const body = html(Account);
+		expect(body).toContain('value="Аня"');
+		expect(body).toContain('anya@example.com');
+		expect(body).toContain('Пароль известен всем');
+		expect(body).toContain('Ещё 1 устройство');
+		expect(body).toContain('action="/logout"');
+	});
+
+	it('Telegram: подключённый аккаунт, отчёты переключателями', () => {
+		const body = html(Telegram);
+		expect(body).toContain('Аня');
+		expect(body).toContain('@anya');
+		expect(body).toContain('Подключить ещё один');
+		expect(body).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*aria-label="Отчёт за неделю"/);
+		expect(body).toMatch(/role="switch"[^>]*aria-checked="false"[^>]*aria-label="Отчёт за месяц"/);
+	});
+
+	it('Telegram не подключён — отчёты выключены и подсказка', () => {
+		const body = html(Telegram, { ...DATA, telegram: { ...DATA.telegram, links: [] } });
+		expect(body).toContain('Подключить Telegram');
+		expect(body).toContain('Чтобы получать отчёты, подключи Telegram.');
+		expect(body).toMatch(/role="switch"[^>]*disabled/);
+	});
+
+	it('Apple Pay: не подключено — «Подключить»; подключено — ключ и отключение', () => {
 		const off = html(ApplePay);
-		expect(off).toContain('Не подключено.');
-		expect(off).toContain('Выпустить токен');
-		expect(off).not.toContain('applePayRevoke');
+		expect(off).toContain('Оплаты запишутся сами');
+		expect(off).toContain('Подключить');
 
 		const on = html(ApplePay, {
 			...DATA,
 			applePay: { since: '2026-12-01T10:00:00.000Z', lastAt: null }
 		});
 		expect(on).toContain('Подключено');
-		expect(on).toContain('токен от 1 декабря');
-		expect(on).toContain('оплат пока не было');
-		expect(on).toContain('Выпустить новый токен');
-		expect(on).toContain('action="/settings?/applePayRevoke"');
-		expect(on).toContain('href="/help#apple-pay"');
-	});
-
-	it('страна и время: выбранная страна и её пояс', () => {
-		const body = html(Region);
-		expect(body).toContain('name="country" value="PL"');
-		expect(body).toContain('name="timezone"');
-		expect(body).toMatch(/<option value="Europe\/Warsaw"[^>]*>Варшава \(UTC\+[12]\)<\/option>/);
-	});
-
-	it('пояс из другой страны остаётся в списке', () => {
-		const body = html(Region, { ...DATA, region: { country: 'PL', timezone: 'Europe/Kyiv' } });
-		expect(body).toContain('value="Europe/Warsaw"');
-		expect(body).toContain('value="Europe/Kyiv"');
-	});
-
-	it('профиль, безопасность, Telegram — из данных', () => {
-		expect(html(Profile)).toContain('anya@example.com');
-		expect(html(Security)).toContain('Пароль известен всем.');
-		const tg = html(Telegram);
-		expect(tg).toContain('@anya');
-		expect(tg).toContain('Подключить ещё один Telegram');
+		expect(on).toContain('Оплат пока не было');
+		expect(on).toContain('Выпущен 1 декабря');
+		expect(on).toContain('Выпустить новый');
+		expect(on).toContain('Отключить');
 	});
 });

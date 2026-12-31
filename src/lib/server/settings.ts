@@ -31,7 +31,7 @@ export async function loadSettings(user: User): Promise<SettingsData> {
 	return {
 		profile: { name: user.name ?? '', email: user.email },
 		region: { country: user.country, timezone: user.timezone },
-		reports: { weekly: user.weeklyReport, monthly: user.monthlyReport, goalUsd: user.goalUsd },
+		reports: { weekly: user.weeklyReport, monthly: user.monthlyReport },
 		security: { sessions, knownPassword, demoEmail: user.email === DEMO_EMAIL },
 		telegram: {
 			configured: isBotConfigured(),

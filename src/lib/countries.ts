@@ -296,12 +296,6 @@ export function currencyDigits(code: string): number {
 	return digits;
 }
 
-/** «🇩🇪 Германия · € евро» — для списков. */
-export function countryLabel(code: string, lang: Lang = 'ru'): string {
-	const cur = currencyOf(code);
-	return `${flag(code)} ${countryName(code, lang)} · ${currencySymbol(cur)} ${currencyName(cur, lang)}`;
-}
-
 /** Все страны по алфавиту на языке lang. */
 export function countriesSorted(lang: Lang = 'ru'): string[] {
 	const collator = new Intl.Collator(LOCALE[lang]);
@@ -417,4 +411,73 @@ export function searchCountries(query: string): string[] {
 	}
 	// sort стабильный — внутри одного ранга остаётся алфавит
 	return ranked.sort((a, b) => a.rank - b.rank).map((r) => r.code);
+}
+
+// ── Валюты — для цели Наставника: «откладывать 100 CHF в месяц» ─────────
+
+/** Все валюты стран из таблицы, без повторов. */
+export const CURRENCY_CODES: readonly string[] = [...new Set(CURRENCY_OF.values())];
+const CURRENCY_SET = new Set(CURRENCY_CODES);
+
+export const isCurrency = (code: unknown): code is string =>
+	typeof code === 'string' && CURRENCY_SET.has(code);
+
+/** «Евро», «Польский злотый» — с большой буквы, для списков. */
+export function currencyTitle(code: string, lang: Lang = 'ru'): string {
+	const name = currencyName(code, lang);
+	return name.charAt(0).toLocaleUpperCase(LOCALE[lang]) + name.slice(1);
+}
+
+/** Валюты codes по алфавиту названий на языке lang. */
+export function currenciesSorted(codes: readonly string[] = CURRENCY_CODES, lang: Lang = 'ru') {
+	const collator = new Intl.Collator(LOCALE[lang]);
+	return [...codes].sort((a, b) => collator.compare(currencyName(a, lang), currencyName(b, lang)));
+}
+
+/** Ходовые валюты — в поиске выше экзотических: «франк» → сначала швейцарский. */
+const POPULAR_CURRENCIES = [
+	...new Set(['USD', 'EUR', 'UAH', 'CHF', 'GBP', ...POPULAR_COUNTRIES.map(currencyOf)])
+];
+const popularity = (code: string) => {
+	const i = POPULAR_CURRENCIES.indexOf(code);
+	return i < 0 ? POPULAR_CURRENCIES.length : i;
+};
+
+/**
+ * Валюты под запрос, самые точные — первыми: код или значок («chf», «€»),
+ * название или слово в нём на любом из трёх языков («франк», «злот»,
+ * «dollar»), страна («швейцария» → франк, «германия» → евро). Внутри одного
+ * уровня — сначала ходовые, потом по алфавиту. Пустой запрос — пустой список.
+ */
+export function searchCurrencies(query: string, codes: readonly string[] = CURRENCY_CODES) {
+	const raw = query.trim();
+	const q = bare(query);
+	const upper = raw.toUpperCase();
+	const latin = /^[A-Z]{1,3}$/.test(upper);
+	if (!q && !raw) return [];
+
+	const byCountry = new Map<string, number>();
+	if (q.length > 1)
+		searchCountries(query).forEach((country, i) => {
+			const cur = currencyOf(country);
+			if (!byCountry.has(cur)) byCountry.set(cur, i);
+		});
+
+	const ranked: { code: string; rank: number }[] = [];
+	for (const code of currenciesSorted(codes)) {
+		const names = (['ru', 'uk', 'en'] as Lang[]).map((l) => bare(currencyName(code, l)));
+		let rank = -1;
+		if (code === upper || currencySymbol(code).toUpperCase() === upper) rank = 0;
+		else if (
+			(latin && code.startsWith(upper)) ||
+			(q && names.some((n) => n.startsWith(q) || (q.length > 1 && hasWord(n, q))))
+		)
+			rank = 1;
+		else if (byCountry.has(code)) rank = 2;
+		if (rank >= 0) ranked.push({ code, rank });
+	}
+	// sort стабильный — внутри уровня и ходовых остаётся алфавит
+	return ranked
+		.sort((a, b) => a.rank - b.rank || popularity(a.code) - popularity(b.code))
+		.map((r) => r.code);
 }

@@ -9,6 +9,8 @@
 import type { Prisma, PrismaClient } from '../prisma/client.ts';
 import type { AdvisorSource, MonthCell, UsdRates } from '../../advisor.ts';
 import { initializeUser } from '../finance/defaults.ts';
+import { goalPlan } from '../finance/goal.ts';
+import type { GoalPlan } from '../../goal.ts';
 import { usdRates } from '../rates.ts';
 import type { Ledger } from '../../countries.ts';
 import {
@@ -76,8 +78,6 @@ export type Link = {
 	pendingAt: Date | null;
 	/** присылать ли отчёт в воскресенье */
 	weeklyReport: boolean;
-	/** цель наставника: сколько долларов откладывать в месяц */
-	goalUsd: number;
 	/** страна, в которой сейчас ведётся учёт (ISO 3166): бот видит только её записи */
 	country: string;
 };
@@ -91,7 +91,6 @@ export type Recipient = {
 	monthlyReport: boolean;
 	lastWeeklyReport: string | null;
 	lastMonthlyReport: string | null;
-	goalUsd: number;
 	country: string;
 };
 
@@ -204,6 +203,8 @@ export interface BotStore extends AdvisorSource {
 	): Promise<Map<string, number>>;
 	/** Самая ранняя операция в этой стране — начало учёта. */
 	firstTxAt(userId: string, ledger: Ledger): Promise<Date | null>;
+	/** Цели наставника по месяцам: сколько откладывать и в какой валюте. */
+	goalPlan(userId: string): Promise<GoalPlan>;
 	/** Сколько валюты currency за $1 (в тестах — постоянный курс). */
 	usdRates(now: Date, currency: string): Promise<UsdRates>;
 	/** Сменить страну, в которой ведётся учёт, и часовой пояс вместе с ней. */
@@ -341,7 +342,6 @@ export function prismaStore(db: PrismaClient): BotStore {
 							timezone: true,
 							initializedAt: true,
 							weeklyReport: true,
-							goalUsd: true,
 							country: true
 						}
 					}
@@ -357,7 +357,6 @@ export function prismaStore(db: PrismaClient): BotStore {
 				pendingEdit: link.pendingEdit,
 				pendingAt: link.pendingAt,
 				weeklyReport: link.user.weeklyReport,
-				goalUsd: link.user.goalUsd,
 				country: link.user.country
 			};
 		},
@@ -524,6 +523,7 @@ export function prismaStore(db: PrismaClient): BotStore {
 		monthCells: (userId, tz, range, ledger) => cellsByMonth(db, userId, tz, range, ledger),
 		savedByMonth: (userId, tz, range, ledger) => savedByMonth(db, userId, tz, range, ledger),
 		firstTxAt: (userId, ledger) => firstTxAt(db, userId, ledger),
+		goalPlan: (userId) => goalPlan(db, userId),
 		usdRates: (now, currency) => usdRates(now, currency),
 
 		async setCountry(userId, country, tz) {
@@ -544,7 +544,6 @@ export function prismaStore(db: PrismaClient): BotStore {
 					monthlyReport: true,
 					lastWeeklyReport: true,
 					lastMonthlyReport: true,
-					goalUsd: true,
 					country: true,
 					telegramLinks: { select: { telegramId: true }, orderBy: { createdAt: 'asc' } }
 				}
@@ -557,7 +556,6 @@ export function prismaStore(db: PrismaClient): BotStore {
 				monthlyReport: u.monthlyReport,
 				lastWeeklyReport: u.lastWeeklyReport,
 				lastMonthlyReport: u.lastMonthlyReport,
-				goalUsd: u.goalUsd,
 				country: u.country
 			}));
 		},

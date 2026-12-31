@@ -12,6 +12,7 @@ import {
 import { monthKeyOf } from '../../../date.ts';
 import { pendingFields } from '../store.ts';
 import type { MonthCell, UsdRates } from '../../../advisor.ts';
+import type { GoalChange, GoalPlan } from '../../../goal.ts';
 import type { Ledger } from '../../../countries.ts';
 import type {
 	Account,
@@ -39,7 +40,10 @@ type UserRow = {
 	monthlyReport: boolean;
 	lastWeeklyReport: string | null;
 	lastMonthlyReport: string | null;
+	/** цель до первой своей — в долларах */
 	goalUsd: number;
+	/** свои цели: с какого месяца сколько и в какой валюте */
+	goals: GoalChange[];
 	country: string;
 };
 type LinkRow = {
@@ -93,8 +97,8 @@ export function memoryStore() {
 	const categories: CategoryRow[] = [];
 	const accounts: AccountRow[] = [];
 	const txs: TxRow[] = [];
-	/** сколько валюты за $1: 40 ₴ — чтобы $100 = 4 000 ₴ и в тестах легко считать */
-	const usdPer: Record<string, number> = { UAH: 40, EUR: 0.9, PLN: 4, USD: 1 };
+	/** сколько валюты за $1: 40 ₴ — чтобы $100 = 4 000 ₴ и в тестах легко считать; 1 CHF = 50 ₴ */
+	const usdPer: Record<string, number> = { UAH: 40, EUR: 0.9, PLN: 4, USD: 1, CHF: 0.8 };
 	const rates = (currency: string): UsdRates => ({
 		current: usdPer[currency] ?? 1,
 		date: '2026-11-20',
@@ -220,7 +224,6 @@ export function memoryStore() {
 				pendingEdit: link.pendingEdit,
 				pendingAt: link.pendingAt,
 				weeklyReport: user.weeklyReport,
-				goalUsd: user.goalUsd,
 				country: user.country
 			};
 		}),
@@ -472,6 +475,14 @@ export function memoryStore() {
 			return new Date(Math.min(...mine.map((t) => t.occurredAt.getTime())));
 		}),
 
+		goalPlan: track('goalPlan', (userId: string): GoalPlan => {
+			const user = users.get(userId);
+			return {
+				base: { value: user?.goalUsd ?? 100, currency: 'USD' },
+				changes: [...(user?.goals ?? [])].sort((a, b) => (a.month < b.month ? -1 : 1))
+			};
+		}),
+
 		usdRates: track('usdRates', (_now: Date, currency: string) => rates(currency)),
 
 		setCountry: track('setCountry', (userId: string, country: string, tz: string) => {
@@ -496,7 +507,6 @@ export function memoryStore() {
 					monthlyReport: u.monthlyReport,
 					lastWeeklyReport: u.lastWeeklyReport,
 					lastMonthlyReport: u.lastMonthlyReport,
-					goalUsd: u.goalUsd,
 					country: u.country
 				}))
 				.filter((r) => r.telegramIds.length > 0)
@@ -535,6 +545,7 @@ export function memoryStore() {
 			lastWeeklyReport: null,
 			lastMonthlyReport: null,
 			goalUsd: 100,
+			goals: [],
 			country: 'UA'
 		});
 		if (initialized) initialize(id);

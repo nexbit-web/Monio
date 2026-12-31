@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	COUNTRY_CODES,
 	POPULAR_COUNTRIES,
-	countryLabel,
 	countryName,
 	currencyDigits,
 	currencyOf,
@@ -47,7 +46,6 @@ describe('страны и валюты', () => {
 
 	it('флаг и подпись для списка', () => {
 		expect(flag('UA')).toBe('🇺🇦');
-		expect(countryLabel('PL')).toBe('🇵🇱 Польша · zł польский злотый');
 		expect(countryName('DE', 'uk')).toBe('Німеччина');
 	});
 
@@ -165,11 +163,12 @@ describe('часовой пояс страны', () => {
 
 describe('ссылки на настройки', () => {
 	it.each([
-		['#country', 'region'],
-		['#reports', 'advisor'],
+		['#country', 'general'],
+		['#reports', 'telegram'],
 		['#telegram', 'telegram'],
-		['#security', 'security'],
-		['', 'profile'],
-		['#непонятно', 'profile']
+		['#security', 'account'],
+		['#apple-pay', 'applepay'],
+		['', null],
+		['#непонятно', null]
 	])('«%s» → раздел %s', (hash, section) => expect(sectionFromHash(hash)).toBe(section));
 });

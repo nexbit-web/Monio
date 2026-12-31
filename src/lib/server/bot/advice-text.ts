@@ -1,19 +1,12 @@
 /**
  * Тексты наставника в боте — по-украински: «🐷 Відкласти», «💡 Поради», отчёт
  * за неделю (по кнопке и в воскресенье сам) и итог месяца 1-го числа.
- * Цель одна — откладывать $100 в месяц; считается только то, что человек
- * отложил сам («нз 1000»). Чистые функции: выводы наставника (advisor.ts,
+ * Цель одна — откладывать в месяц сколько-то в выбранной валюте («100 $»,
+ * «5 000 ₴»); считается только то, что человек отложил сам («нз 1000»). Чистые функции: выводы наставника (advisor.ts,
  * week.ts) на входе — HTML для Telegram на выходе.
  */
-import {
-	fromUsd,
-	toUsd,
-	toUsdUp,
-	type Advice,
-	type CategoryRef,
-	type GoalMonth,
-	type Reason
-} from '../../advisor.ts';
+import type { Advice, CategoryRef, Goal, GoalMonth, Reason } from '../../advisor.ts';
+import { goalMoney, rateText, savedInGoal, toGoal, toGoalUp } from '../../goal.ts';
 import { formatMoney } from '../../money.ts';
 import type { WeekSummary } from '../../week.ts';
 import { iconEmoji } from '../../icon-keys.ts';
@@ -23,43 +16,40 @@ import { clip, esc } from './render.ts';
 /** Сумма в валюте страны, где ведётся учёт: «250 ₴», «50 €». */
 const money = (kop: number, code: string) => formatMoney(kop, { code });
 const signedMoney = (kop: number, code: string) => formatMoney(kop, { sign: true, code });
-/** «$100», «$1 250» */
-const usd = (n: number) => `$${Math.max(0, Math.round(n)).toLocaleString('uk-UA')}`;
 const named = (c: CategoryRef) => `${iconEmoji(c.icon)} ${esc(c.name)}`;
 /** «нз 3639» — целые единицы валюты, вверх, чтобы точно хватило до цели */
 const nz = (kop: number) => `<code>нз ${Math.ceil(kop / 100)}</code>`;
 
 // ── Отложено ────────────────────────────────────────────────────────────
 
-/** «🎯 Листопад: відкладено $20 з $100 — ще 3 639 ₴». */
-export function goalProgressText(
-	key: string,
-	saved: number,
-	goalUsd: number,
-	rate: number,
-	code = 'UAH'
-): string {
-	const goal = fromUsd(goalUsd, rate);
+/**
+ * «🎯 Листопад: відкладено 20 $ з 100 $ — ще 3 639 ₴». Ціль у валюті обліку —
+ * відкладене теж у ній: «відкладено 1 000 ₴ з 4 000 ₴».
+ */
+export function goalProgressText(key: string, saved: number, goal: Goal, code = 'UAH'): string {
 	const name = monthName(key);
-	if (saved >= goal)
-		return `✅ ${name}: відкладено ${usd(toUsd(saved, rate))} — ціль ${usd(goalUsd)} виконано!`;
-	return `🎯 ${name}: відкладено <b>${usd(toUsd(saved, rate))} з ${usd(goalUsd)}</b> — ще ${money(goal - Math.max(0, saved), code)}`;
+	const aim = goalMoney(goal);
+	const done =
+		goal.currency === code
+			? money(Math.max(0, saved), code)
+			: goalMoney({ value: savedInGoal(saved, goal), currency: goal.currency });
+	if (saved >= goal.amount) return `✅ ${name}: відкладено ${done} — ціль ${aim} виконано!`;
+	return `🎯 ${name}: відкладено <b>${done} з ${aim}</b> — ще ${money(goal.amount - Math.max(0, saved), code)}`;
 }
 
 /** Экран «🐷 Відкласти». rest — сколько осталось до цели (для кнопки). */
 export function saveScreenText(p: {
 	key: string;
 	saved: number;
-	goalUsd: number;
-	rate: number;
+	/** цель этого месяца */
+	goal: Goal;
 	from: string | null;
 	to: string | null;
 	/** валюта страны, где ведётся учёт */
 	code: string;
 }): { text: string; rest: number; button: string } {
 	const { code } = p;
-	const goal = fromUsd(p.goalUsd, p.rate);
-	const rest = Math.max(0, goal - p.saved);
+	const rest = Math.max(0, p.goal.amount - p.saved);
 	const route =
 		p.from && p.to
 			? ` — перекажу з «${esc(p.from)}» на «${esc(p.to)}»`
@@ -68,13 +58,13 @@ export function saveScreenText(p: {
 				: '';
 	const text = [
 		'🐷 <b>Відкласти</b>',
-		goalProgressText(p.key, p.saved, p.goalUsd, p.rate, code),
+		goalProgressText(p.key, p.saved, p.goal, code),
 		'',
 		`Надішли суму${route}:`,
 		`<code>нз 1000</code> або <code>відклав 1000</code>`,
 		'До цілі рахується лише те, що відкладаєш сам.'
 	].join('\n');
-	return { text, rest, button: `🐷 Відкласти ${money(rest, code)} — до ${usd(p.goalUsd)}` };
+	return { text, rest, button: `🐷 Відкласти ${money(rest, code)} — до ${goalMoney(p.goal)}` };
 }
 
 // ── Причины ─────────────────────────────────────────────────────────────
@@ -101,15 +91,17 @@ export function reasonText(r: Reason, code = 'UAH'): string {
 
 // ── Блоки ───────────────────────────────────────────────────────────────
 
-/** «🎯 Ціль — $100 на місяць: 4 539 ₴ за курсом НБУ 45,39 ₴»; у доллара — без курса. */
+/**
+ * «🎯 Ціль — 100 $ на місяць: 4 539 ₴ за курсом НБУ 45,39 ₴ за 1 $»; ціль у
+ * валюті обліку — без курсу.
+ */
 function goalLine(a: Advice): string {
 	const g = a.goal;
 	const code = a.currency;
-	const head = `🎯 Ціль — <b>${usd(g.usd)} на місяць</b>`;
-	if (code === 'USD') return head;
-	const rate = formatMoney(Math.round(g.rate * 100), { code });
-	const source = code === 'UAH' ? 'за курсом НБУ' : 'за курсом';
-	return `${head}: ${money(g.amount, code)} ${source} ${rate} за $1${g.rateDate ? '' : ' (приблизно — курс зараз недоступний)'}`;
+	const head = `🎯 Ціль — <b>${goalMoney(g)} на місяць</b>`;
+	if (g.currency === code) return head;
+	const source = code === 'UAH' && g.currency === 'USD' ? 'за курсом НБУ' : 'за курсом';
+	return `${head}: ${money(g.amount, code)} ${source} ${rateText(g.rate, code, g.currency)}${g.rateDate ? '' : ' (приблизно — курс зараз недоступний)'}`;
 }
 
 /** Как идёт этот месяц: отложено, сколько ещё можно тратить. */
@@ -117,10 +109,10 @@ function monthStatus(a: Advice): string[] {
 	const m = a.month;
 	const g = a.goal;
 	const code = a.currency;
-	const goal = usd(g.usd);
+	const goal = goalMoney(g);
 	const lines = [
 		`📅 <b>${monthName(m.key)}</b>: зароблено ${money(m.income, code)}, витрачено ${money(m.expense, code)}`,
-		goalProgressText(m.key, m.saved, g.usd, g.rate, code)
+		goalProgressText(m.key, m.saved, g, code)
 	];
 	switch (m.status) {
 		case 'done':
@@ -146,7 +138,7 @@ function monthStatus(a: Advice): string[] {
 			);
 			if (m.canSave)
 				lines.push(
-					`💡 За нинішнього темпу реально відкласти ≈ <b>${money(m.canSave, code)}</b> (${usd(toUsd(m.canSave, g.rate))}) — краще їх, ніж нічого.`
+					`💡 За нинішнього темпу реально відкласти ≈ <b>${money(m.canSave, code)}</b>${g.currency === code ? '' : ` (${goalMoney({ value: toGoal(m.canSave, g.rate), currency: g.currency })})`} — краще їх, ніж нічого.`
 				);
 			break;
 		case 'no-income':
@@ -163,7 +155,7 @@ function planLines(a: Advice): string[] {
 	const g = a.goal;
 	const code = a.currency;
 	const p = a.plan;
-	const goal = usd(g.usd);
+	const goal = goalMoney(g);
 	if (a.mode === 'none')
 		return [
 			a.days
@@ -202,18 +194,32 @@ function planLines(a: Advice): string[] {
 	return lines;
 }
 
-/** Итог прошлого месяца: выполнена ли цель, на сколько, а если нет — почему. */
-export function verdictLines(h: GoalMonth, goalUsd: number, code = 'UAH'): string[] {
-	const saved = toUsd(h.saved, h.rate);
+/**
+ * Итог прошлого месяца по цели, которая тогда действовала: выполнена ли, на
+ * сколько, а если нет — почему. Цель в валюте учёта — суммы только в ней.
+ */
+export function verdictLines(h: GoalMonth, code = 'UAH'): string[] {
+	const t = h.target;
+	const same = t.currency === code;
+	const inGoal = (value: number) => goalMoney({ value, currency: t.currency });
+	const saved = savedInGoal(h.saved, { value: t.value, rate: h.rate, amount: h.goal });
+	const savedText = same ? money(h.saved, code) : `${inGoal(saved)} (${money(h.saved, code)})`;
 	const name = monthName(h.key);
 	const partial = h.partial ? ' <i>(облік був не весь місяць)</i>' : '';
-	if (h.met)
-		return [
-			`✅ <b>${name}: ціль виконано</b> — відкладено ${usd(saved)} (${money(h.saved, code)})${saved > goalUsd ? `, на ${usd(saved - goalUsd)} більше` : ''}.${partial}`
-		];
+	if (h.met) {
+		const more = same
+			? h.saved > h.goal
+				? `, на ${money(h.saved - h.goal, code)} більше`
+				: ''
+			: saved > t.value
+				? `, на ${inGoal(saved - t.value)} більше`
+				: '';
+		return [`✅ <b>${name}: ціль виконано</b> — відкладено ${savedText}${more}.${partial}`];
+	}
+	const short = same ? money(h.goal - h.saved, code) : inGoal(toGoalUp(h.goal - h.saved, h.rate));
 	const lines = [
 		h.saved > 0
-			? `❌ <b>${name}: ціль не виконано</b> — відкладено ${usd(saved)} (${money(h.saved, code)}), до ${usd(goalUsd)} забракло ${usd(toUsdUp(h.goal - h.saved, h.rate))}.${partial}`
+			? `❌ <b>${name}: ціль не виконано</b> — відкладено ${savedText}, до ${goalMoney(t)} забракло ${short}.${partial}`
 			: `❌ <b>${name}: нічого не відкладено.</b>${partial}`
 	];
 	if (h.reasons.length === 1) lines.push(`Причина: ${reasonText(h.reasons[0], code)}.`);
@@ -235,7 +241,7 @@ export function adviceText(a: Advice): string {
 		...planLines(a)
 	];
 	const last = a.history[0];
-	if (last) lines.push('', ...verdictLines(last, a.goal.usd, a.currency));
+	if (last) lines.push('', ...verdictLines(last, a.currency));
 	return clip(lines.join('\n'));
 }
 
@@ -321,10 +327,11 @@ export function monthAdviceBlock(key: string, a: Advice): string {
 	const code = a.currency;
 	const lines = [''];
 	const h = a.history.find((x) => x.key === key);
-	if (h) lines.push(...verdictLines(h, a.goal.usd, code));
+	if (h) lines.push(...verdictLines(h, code));
+	const g = a.goal;
 	lines.push(
 		'',
-		`💡 <b>На новий місяць</b> — ціль ${usd(a.goal.usd)} (${money(a.goal.amount, code)}). Відклади одразу, щойно прийде дохід: ${nz(a.goal.amount)}`
+		`💡 <b>На новий місяць</b> — ціль ${goalMoney(g)}${g.currency === code ? '' : ` (${money(g.amount, code)})`}. Відклади одразу, щойно прийде дохід: ${nz(g.amount)}`
 	);
 	return lines.join('\n');
 }

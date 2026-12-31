@@ -1,7 +1,10 @@
 <script lang="ts">
-	/** Сетка иконок для категории или счёта; выбранная — в кольце цвета темы. */
+	/**
+	 * Сетка иконок для категории или счёта:
+	 * значки линией 22 px, кнопки 44 × 44, выбранный — в тёмной плитке.
+	 */
 	import { ICON_META, iconKey, type IconKey } from '$lib/icon-keys';
-	import FinIcon from './fin-icon.svelte';
+	import LineIcon from './line-icon.svelte';
 
 	let {
 		keys,
@@ -18,7 +21,11 @@
 </script>
 
 <input type="hidden" {name} value={selected} />
-<div class="flex flex-wrap gap-1" role="radiogroup" aria-label="Иконка">
+<div
+	class="grid grid-cols-[repeat(auto-fill,minmax(40px,1fr))] gap-1"
+	role="radiogroup"
+	aria-label="Иконка"
+>
 	{#each keys as key (key)}
 		<button
 			type="button"
@@ -26,13 +33,13 @@
 			aria-checked={selected === key}
 			aria-label={ICON_META[key].label}
 			title={ICON_META[key].label}
-			class="rounded-[10px] p-0.5 transition-colors outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring {selected ===
+			class="grid h-11 place-items-center rounded-[8px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60 sm:h-9 {selected ===
 			key
-				? 'ring-2 ring-primary'
-				: ''}"
+				? 'bg-foreground text-popover'
+				: 'text-foreground hover:bg-fill'}"
 			onclick={() => (value = key)}
 		>
-			<FinIcon icon={key} size={30} />
+			<LineIcon icon={key} size={18} strokeWidth={1.75} />
 		</button>
 	{/each}
 </div>

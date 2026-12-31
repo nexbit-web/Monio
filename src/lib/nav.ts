@@ -67,6 +67,11 @@ export const NAV_SYSTEM: NavItem[] = NAV.filter((item) => item.system);
 /** Cookie со свёрнутым сайдбаром — сервер сразу отдаёт страницу нужной ширины. */
 export const SIDEBAR_COOKIE = 'fintrack-sidebar';
 
+/** На сколько px сдвигается страница при сворачивании: w-60 − w-14 в app-sidebar. */
+export const SIDEBAR_SHIFT = 240 - 56;
+/** Сколько длится сворачивание, мс — как MOTION (duration-[260ms]) в app-sidebar. */
+export const SIDEBAR_MS = 260;
+
 export function isActive(pathname: string, href: string): boolean {
 	if (href === '/') return pathname === '/';
 	return pathname === href || pathname.startsWith(`${href}/`);

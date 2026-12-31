@@ -1,6 +1,7 @@
 import { getContext, setContext } from 'svelte';
 import { toLocalInput } from './date';
 import { toInputAmount } from './money';
+import type { TxSourceKind } from './tx-list';
 
 /** DEPOSIT — внесение: деньги, которые просто есть; остаток растёт, но это не доход. */
 export type TxType = 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'DEPOSIT';
@@ -19,6 +20,8 @@ export type TxDraft = {
 	toAccountId?: string | null;
 	occurredAt?: Date;
 	note?: string | null;
+	/** откуда запись — для подписи «Записано через Telegram в 12:09» */
+	source?: TxSourceKind;
 };
 
 type Env = () => { tz: string; defaultAccountId: string | undefined };
@@ -37,6 +40,9 @@ export class TxDialog {
 	toAccountId = $state('');
 	occurredAt = $state('');
 	note = $state('');
+	source = $state<TxSourceKind | undefined>(undefined);
+	/** время записи, «12:09» — как было при открытии, правка даты его не меняет */
+	time = $state('');
 
 	#env: Env;
 
@@ -54,14 +60,9 @@ export class TxDialog {
 		this.toAccountId = d.toAccountId ?? '';
 		this.occurredAt = toLocalInput(d.occurredAt ?? new Date(), tz);
 		this.note = d.note ?? '';
+		this.source = d.source;
+		this.time = this.occurredAt.slice(11, 16);
 		this.open = true;
-	}
-
-	/** После «Сохранить и ещё»: оставляем тип, счёт и дату, чистим сумму и комментарий. */
-	resetForNext() {
-		this.id = undefined;
-		this.amount = '';
-		this.note = '';
 	}
 }
 

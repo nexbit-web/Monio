@@ -18,12 +18,11 @@ import {
 const keys = Object.keys(ICON_META) as IconKey[];
 
 describe('набор иконок', () => {
-	it('у каждой иконки есть подпись, эмодзи и цвет плитки', () => {
+	it('у каждой иконки есть подпись и эмодзи', () => {
 		for (const key of keys) {
 			const meta = ICON_META[key];
 			expect(meta.label, key).not.toBe('');
 			expect(meta.emoji, key).not.toBe('');
-			expect(meta.tone, key).toBeTruthy();
 		}
 	});
 

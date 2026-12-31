@@ -6,9 +6,6 @@
 	 */
 	import { setContext } from 'svelte';
 	import { HELP_LANG, LANGS, SECTIONS, UI } from './docs';
-	import Ru from './ru.svelte';
-	import Uk from './uk.svelte';
-	import En from './en.svelte';
 	import './help.css';
 
 	let { data } = $props();
@@ -16,7 +13,8 @@
 	setContext(HELP_LANG, () => data.lang);
 
 	const ui = $derived(UI[data.lang]);
-	const Content = $derived({ ru: Ru, uk: Uk, en: En }[data.lang]);
+	// текст на нужном языке грузит +page.ts
+	const Content = $derived(data.Content);
 </script>
 
 <svelte:head><title>{ui.title} · FinTrack</title></svelte:head>

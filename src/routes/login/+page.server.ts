@@ -3,6 +3,7 @@ import { db } from '$lib/server/db';
 import { checkPassword, createSession, loginLimits } from '$lib/server/auth';
 import { waitText } from '$lib/server/rate-limit';
 import { registrationOpen } from '$lib/server/registration';
+import { safeRedirect } from '$lib/server/safe-redirect';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => ({
@@ -44,7 +45,6 @@ export const actions: Actions = {
 
 		loginLimits.email.reset(emailKey);
 		await createSession(user.id, event);
-		// только свои пути: «//evil.com» и «/\evil.com» браузер воспринял бы как чужой сайт
-		redirect(303, /^\/(?![/\\])/.test(redirectTo) ? redirectTo : '/');
+		redirect(303, safeRedirect(redirectTo, event.url.origin));
 	}
 };

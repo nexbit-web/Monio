@@ -24,22 +24,14 @@
 		rx="20"
 		style="fill: var(--shell); stroke: var(--border)"
 	/>
-	<!-- сайдбар (свёрнутый): логотип-монета, страна учёта, «Новая операция», разделы -->
+	<!-- сайдбар (свёрнутый): логотип-монета, чёрно-белая «Новая операция», разделы;
+	     страны учёта в узкой колонке нет -->
 	<line x1="50" y1="1" x2="50" y2="279" style="stroke: var(--border)" />
 	<circle cx="30" cy="30" r="10" style="fill: var(--muted-foreground)" />
-	<rect
-		x="19"
-		y="52"
-		width="22"
-		height="22"
-		rx="6"
-		style="fill: var(--foreground)"
-		opacity="0.88"
-	/>
-	<circle cx="30" cy="94" r="9" style="fill: var(--primary)" />
+	<circle cx="30" cy="60" r="9" style="fill: var(--foreground)" opacity="0.88" />
 	<rect
 		x="16"
-		y="111"
+		y="77"
 		width="28"
 		height="28"
 		rx="8"
@@ -49,7 +41,7 @@
 	{#each [0, 1, 2, 3, 4] as i (i)}
 		<rect
 			x="21"
-			y={116 + i * 26}
+			y={82 + i * 26}
 			width="18"
 			height="18"
 			rx="5"

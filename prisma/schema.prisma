@@ -60,7 +60,8 @@ model User {
   lastWeeklyReport  String?
   /// За какой месяц («2026-10») уже отправлены итоги
   lastMonthlyReport String?
-  /// Цель наставника: сколько долларов откладывать в месяц
+  /// Цель наставника до первой своей цели: сколько долларов откладывать в
+  /// месяц. Свои цели (сумма, валюта, с какого месяца) — в SavingsGoal
   goalUsd           Int     @default(100)
   /// Страна, в которой сейчас ведётся учёт (ISO 3166, «UA»): сайт и бот
   /// показывают только её записи в её валюте
@@ -77,6 +78,27 @@ model User {
   transactions  Transaction[]
   telegramLinks TelegramLink[]
   telegramCodes TelegramLinkCode[]
+  savingsGoals  SavingsGoal[]
+}
+
+/// Цель Наставника, которая действует с месяца month и дальше — каждый месяц,
+/// пока её не поменяли. Прошлые месяцы судим по той цели, что была тогда.
+/// Записей нет — цель User.goalUsd в долларах.
+model SavingsGoal {
+  userId    String
+  /// С какого месяца: «2026-12»
+  month     String
+  /// Сколько откладывать в месяц — целыми единицами валюты currency
+  value     Int
+  /// Валюта цели (ISO 4217). Откладывают в валюте страны учёта — цель
+  /// переводится в неё по курсу
+  currency  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, month])
 }
 
 model Session {

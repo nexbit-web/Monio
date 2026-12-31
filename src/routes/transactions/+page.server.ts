@@ -1,21 +1,28 @@
 import { fail } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import { filtersQuery, filtersWhere, parseFilters } from '$lib/server/finance/filters';
-import { deleteTransaction, saveTransaction } from '$lib/server/finance/transactions';
+import {
+	deleteTransactionWithSnapshot,
+	restoreTransaction,
+	saveTransaction
+} from '$lib/server/finance/transactions';
 import { ledgerOf } from '$lib/countries';
+import { dayKeyOf, dayRange } from '$lib/date';
+import { totalsByDay } from '$lib/tx-list';
 import type { Actions, PageServerLoad } from './$types';
 
 const PAGE_SIZE = 50;
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = locals.user!;
-	const filters = parseFilters(url.searchParams, user.timezone);
+	const tz = user.timezone;
+	const filters = parseFilters(url.searchParams, tz);
 	const ledger = ledgerOf(user.country);
-	const where = filtersWhere(user.id, filters, user.timezone, ledger);
+	const where = filtersWhere(user.id, filters, tz, ledger);
 	const page = Math.max(1, Math.min(10_000, Number(url.searchParams.get('page')) || 1));
 
 	const ref = { select: { id: true, name: true, icon: true } };
-	const [rows, count, sums, allCategories, allAccounts] = await Promise.all([
+	const [rows, count, allCategories, allAccounts] = await Promise.all([
 		db.transaction.findMany({
 			where,
 			include: { category: ref, account: ref, toAccount: ref },
@@ -24,13 +31,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			take: PAGE_SIZE
 		}),
 		db.transaction.count({ where }),
-		// суммы по всем типам сразу (без фильтра по типу) — для подписей на вкладках
-		db.transaction.groupBy({
-			by: ['type'],
-			where: filtersWhere(user.id, { ...filters, type: null }, user.timezone, ledger),
-			_sum: { amount: true },
-			_count: { _all: true }
-		}),
 		// в фильтрах нужны и архивные — по ним тоже бывают старые операции
 		db.category.findMany({
 			where: { userId: user.id },
@@ -44,8 +44,18 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		})
 	]);
 
-	const sum = (t: string) => sums.find((s) => s.type === t)?._sum.amount ?? 0;
-	const countOf = (t: string) => sums.find((s) => s.type === t)?._count._all ?? 0;
+	// Итоги дней — по всем операциям этих дней под теми же фильтрами, а не
+	// только по строкам страницы: день, разрезанный пагинацией, считается целиком.
+	let days: ReturnType<typeof totalsByDay> = {};
+	if (rows.length) {
+		const first = dayRange(dayKeyOf(rows[0].occurredAt, tz), tz);
+		const last = dayRange(dayKeyOf(rows[rows.length - 1].occurredAt, tz), tz);
+		const inDays = await db.transaction.findMany({
+			where: { AND: [where, { occurredAt: { gte: last.start, lt: first.end } }] },
+			select: { type: true, amount: true, occurredAt: true }
+		});
+		days = totalsByDay(inDays, tz);
+	}
 
 	return {
 		filters,
@@ -61,22 +71,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			account: r.account,
 			toAccount: r.toAccount
 		})),
+		days,
 		count,
 		page,
 		pages: Math.max(1, Math.ceil(count / PAGE_SIZE)),
-		totals: {
-			income: sum('INCOME'),
-			expense: sum('EXPENSE'),
-			transfer: sum('TRANSFER'),
-			deposit: sum('DEPOSIT')
-		},
-		counts: {
-			all: countOf('INCOME') + countOf('EXPENSE') + countOf('TRANSFER') + countOf('DEPOSIT'),
-			income: countOf('INCOME'),
-			expense: countOf('EXPENSE'),
-			transfer: countOf('TRANSFER'),
-			deposit: countOf('DEPOSIT')
-		},
 		allCategories,
 		allAccounts
 	};
@@ -91,11 +89,24 @@ export const actions: Actions = {
 		return { id: result.id };
 	},
 
+	/** Удаляет без вопроса «Вы уверены?» — в ответе снимок для «Отменить». */
 	delete: async ({ request, locals }) => {
 		const id = String((await request.formData()).get('id') ?? '');
-		if (!id || !(await deleteTransaction(db, locals.user!.id, id))) {
-			return fail(404, { message: 'Операция не найдена' });
+		const snapshot = id ? await deleteTransactionWithSnapshot(db, locals.user!.id, id) : null;
+		if (!snapshot) return fail(404, { message: 'Операция не найдена' });
+		return { deleted: id, snapshot };
+	},
+
+	/** «Отменить» после удаления: операция возвращается с тем же id. */
+	restore: async ({ request, locals }) => {
+		let raw: unknown;
+		try {
+			raw = JSON.parse(String((await request.formData()).get('snapshot') ?? ''));
+		} catch {
+			return fail(400, { message: 'Не получилось вернуть операцию' });
 		}
-		return { deleted: id };
+		const result = await restoreTransaction(db, locals.user!.id, raw);
+		if (!result.ok) return fail(400, { message: result.message });
+		return { id: result.id };
 	}
 };

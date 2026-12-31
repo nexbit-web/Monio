@@ -9,10 +9,14 @@
 	import NavProgress from '$lib/components/nav-progress.svelte';
 	import TxDialog from '$lib/components/tx-dialog.svelte';
 	import SettingsDialog from '$lib/components/settings-dialog.svelte';
+	import AssistantPanel from '$lib/components/assistant/assistant-panel.svelte';
+	import { clampWidth, provideAssistant } from '$lib/assistant.svelte';
+	import { currentMonthKey, isMonthKey } from '$lib/date';
 	import { provideTxDialog } from '$lib/tx-dialog.svelte';
 	import { provideSettingsDialog } from '$lib/settings-dialog.svelte';
 	import { sectionFromHash } from '$lib/settings';
 	import { provideCurrency } from '$lib/money-context';
+	import { SIDEBAR_MS, SIDEBAR_SHIFT } from '$lib/nav';
 	import Plus from '@lucide/svelte/icons/plus';
 
 	let { children, data } = $props();
@@ -26,6 +30,15 @@
 	}));
 
 	const settings = provideSettingsDialog();
+
+	/** Месяц, открытый на странице (?m=), — для «Подведи итог декабря». */
+	const shownMonth = $derived.by(() => {
+		const now = currentMonthKey(data.tz);
+		const m = page.url.searchParams.get('m');
+		return isMonthKey(m) && m <= now ? m : now;
+	});
+	const assistant = provideAssistant(() => ({ path: page.url.pathname, month: shownMonth }));
+	const firstName = $derived(data.user?.name?.trim().split(/\s+/)[0] || null);
 
 	/** Ссылки «/settings#telegram» по всему сайту открывают окно настроек, а не
 	 *  страницу. Ловим клик раньше роутера SvelteKit — он пропустит отменённый. */
@@ -48,17 +61,48 @@
 		settings.show();
 	}
 
-	/** Страницы-формы — по центру, 1010 px. Остальные (списки, карточки, графики) —
-	 *  на всю ширину панели, с узкими отступами, как таблицы в ClickUp. */
-	const CENTERED = ['/help', '/advisor'];
-	/** Страницы с карточками — на чёрной подложке в тёмной теме, чтобы карточки
-	 *  #111 читались контрастно. */
-	const CANVAS = ['/', '/reports', '/accounts'];
+	/** Справки в макете нет — она остаётся шириной 1010 px. Остальные страницы
+	 *  по макету: до 960 px, по бокам 32 px (на телефоне 16); сверху — хедер страницы. */
+	const HELP = ['/help'];
+
+	/**
+	 * Пока сайдбар меняет ширину, содержимое страницы сразу держит конечную
+	 * ширину: раскладывается один раз и едет целиком, а не пересобирается на
+	 * каждом кадре — на таблицах и графиках это и давало рывки. Лишнее справа
+	 * на это время обрезаем, после анимации ширина снова «вся».
+	 */
+	let main = $state<HTMLElement | null>(null);
+	let held = $state<number | null>(null);
+	let release: ReturnType<typeof setTimeout> | undefined;
+
+	function holdPage(shift: number) {
+		if (!main || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		// второе нажатие посреди анимации — от уже обещанной ширины, а не от текущей
+		let from = held;
+		if (from === null) {
+			const style = getComputedStyle(main);
+			from = main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+		}
+		held = Math.max(0, from + shift);
+		clearTimeout(release);
+		release = setTimeout(() => (held = null), Math.max(SIDEBAR_MS, ASSISTANT_MS) + 40);
+	}
+
+	/** Помощник справа забирает у страницы свою ширину — 380 px или сколько вытянули (уже 900 px он поверх, на весь экран). */
+	const ASSISTANT_MS = 420;
+	let assistantWasOpen = false;
+	$effect(() => {
+		const open = assistant.open;
+		if (open === assistantWasOpen) return;
+		assistantWasOpen = open;
+		if (!matchMedia('(min-width: 900px)').matches) return;
+		const width = clampWidth(assistant.width, window.innerWidth);
+		holdPage(open ? -width : width);
+	});
 
 	// Пока грузится следующая страница, отступы уже как у неё — без прыжка.
 	const shownPath = $derived(navigating.to?.url.pathname ?? page.url.pathname);
-	const centered = $derived(CENTERED.some((p) => shownPath === p || shownPath.startsWith(`${p}/`)));
-	const canvas = $derived(CANVAS.includes(shownPath));
+	const help = $derived(HELP.some((p) => shownPath === p || shownPath.startsWith(`${p}/`)));
 </script>
 
 <svelte:head>
@@ -76,25 +120,42 @@
 
 {#if data.user}
 	<!-- Оболочка как у ElevenLabs: слева белый сайдбар с линией по краю, справа
-	     рабочая панель. Шапки нет. -->
+	     рабочая панель. Хедер у каждой страницы свой (ds/page-title), справа —
+	     Помощник. У сайдбара свои цвета (.legacy-tokens):
+	     в светлой теме прежние, в тёмной — палитра сайдбара Claude. -->
 	<div class="flex h-svh bg-panel max-md:pb-19">
-		<AppSidebar collapsed={data.sidebarCollapsed} country={data.country} />
+		<div class="legacy-tokens contents">
+			<AppSidebar
+				collapsed={data.sidebarCollapsed}
+				country={data.country}
+				ontoggle={(collapsing) => holdPage(collapsing ? SIDEBAR_SHIFT : -SIDEBAR_SHIFT)}
+			/>
+		</div>
 
-		<div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+		<!-- страница и Помощник рядом: открытый чат сдвигает страницу -->
+		<div class="flex min-w-0 flex-1 overflow-hidden">
 			<main
-				class="min-h-0 flex-1 overflow-auto {centered ? 'p-4 md:p-6' : 'px-4 py-3.5'} {canvas
-					? 'bg-canvas'
-					: ''}"
+				bind:this={main}
+				class="@container/page min-h-0 min-w-0 flex-1 bg-background {held === null
+					? 'overflow-auto'
+					: 'overflow-x-hidden overflow-y-auto'} {help ? 'p-4 md:p-6' : ''}"
 			>
-				<div class="w-full {centered ? 'mx-auto max-w-252.5' : ''}">
+				<div
+					class="mx-auto w-full {help
+						? 'max-w-252.5'
+						: 'max-w-240 px-4 pb-18 text-[14px] leading-5 sm:px-8'}"
+					style:width={held === null ? null : `${held}px`}
+				>
 					{@render children()}
 				</div>
 			</main>
+
+			<AssistantPanel name={firstName} month={shownMonth} />
 		</div>
 	</div>
 
-	<!-- телефон: навигация снизу и кнопка быстрого добавления -->
-	<div class="md:hidden"><BottomNav /></div>
+	<!-- телефон: навигация снизу (цвета сайдбара) и кнопка быстрого добавления -->
+	<div class="legacy-tokens md:hidden"><BottomNav /></div>
 	<button
 		class="fixed right-4 bottom-22 z-40 grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg md:hidden"
 		aria-label="Добавить операцию"
@@ -109,5 +170,5 @@
 	{@render children()}
 {/if}
 
-<!-- Тосты — сверху посередине окна. -->
-<Toaster class="top-3" />
+<!-- Тостер — тёмная пилюля снизу, одна за раз. -->
+<Toaster />

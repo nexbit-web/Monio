@@ -27,6 +27,7 @@ import { bestMatch, dropNameWords, learnableWord, matchCategory } from '../finan
 import { extractAccount, extractDeposit, extractSaving, parseEntry, tidyNote } from './parse.ts';
 import { placeLast, toEntryText, toNoteText } from '../voice/transcript.ts';
 import { goalProgressText, saveScreenText } from './advice-text.ts';
+import { loadGoal } from '../../advisor.ts';
 import {
 	POPULAR_COUNTRIES,
 	findCountry,
@@ -614,23 +615,17 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		});
 	}
 
-	/** «🎯 Листопад: відкладено $20 з $100 — ще 3 639 ₴». */
+	/** «🎯 Листопад: відкладено 20 $ з 100 $ — ще 3 639 ₴» — по цели того месяца. */
 	async function goalFooter(ctx: BotContext, key: string): Promise<string> {
-		const { userId, tz, goalUsd } = me(ctx);
+		const { userId, tz } = me(ctx);
 		// Перевод уже записан: если подсчёт не удался, отвечаем без него, а не «ошибкой» —
 		// иначе человек отправит «нз» ещё раз и отложит дважды.
 		try {
-			const [saved, rates] = await Promise.all([
+			const [saved, goal] = await Promise.all([
 				store.savedByMonth(userId, tz, monthRange(key, tz), here(ctx)),
-				store.usdRates(new Date(), here(ctx).currency)
+				loadGoal(store, { id: userId, tz, ledger: here(ctx) }, key)
 			]);
-			return goalProgressText(
-				key,
-				saved.get(key) ?? 0,
-				goalUsd,
-				rates.monthEnd[key] ?? rates.current,
-				here(ctx).currency
-			);
+			return goalProgressText(key, saved.get(key) ?? 0, goal, here(ctx).currency);
 		} catch (err) {
 			console.error('[bot] не посчитали, сколько отложено:', err);
 			return '';
@@ -639,20 +634,19 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 
 	/** «🐷 Відкласти»: сколько отложено в этом месяце и кнопка «отложить остаток до цели». */
 	async function showSave(ctx: BotContext) {
-		const { userId, tz, goalUsd } = me(ctx);
+		const { userId, tz } = me(ctx);
 		const now = new Date();
 		const key = monthKeyOf(now, tz);
-		const [saved, rates, accounts] = await Promise.all([
+		const [saved, goal, accounts] = await Promise.all([
 			store.savedByMonth(userId, tz, monthRange(key, tz), here(ctx)),
-			store.usdRates(now, here(ctx).currency),
+			loadGoal(store, { id: userId, tz, ledger: here(ctx) }, key, now),
 			store.accounts(userId)
 		]);
 		const regular = accounts.filter((a) => a.type !== 'SAVINGS');
 		const view = saveScreenText({
 			key,
 			saved: saved.get(key) ?? 0,
-			goalUsd,
-			rate: rates.current,
+			goal,
 			from: (regular.find((a) => a.isDefault) ?? regular[0])?.name ?? null,
 			to: accounts.find((a) => a.type === 'SAVINGS')?.name ?? null,
 			code: here(ctx).currency
@@ -1139,8 +1133,8 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 	// ── Наставник: неделя и советы ──────────────────────────────────────
 
 	const reportUser = (ctx: BotContext): ReportUser => {
-		const { userId, tz, goalUsd, weeklyReport } = me(ctx);
-		return { id: userId, tz, goalUsd, weeklyReport, ledger: here(ctx) };
+		const { userId, tz, weeklyReport } = me(ctx);
+		return { id: userId, tz, weeklyReport, ledger: here(ctx) };
 	};
 
 	async function showWeek(ctx: BotContext, key: string, inPlace = false) {

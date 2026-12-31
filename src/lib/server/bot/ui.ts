@@ -85,7 +85,7 @@ export const ACTIONS: Record<ActionId, Action> = {
 	save: {
 		label: '🐷 Відкласти',
 		command: 'save',
-		description: 'Відкласти гроші: нз 1000 — це й рахується до цілі $100',
+		description: 'Відкласти гроші: нз 1000 — це й рахується до цілі',
 		aliases: [
 			'нз',
 			'відклав',

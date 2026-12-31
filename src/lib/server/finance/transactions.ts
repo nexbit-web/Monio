@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import type { PrismaClient } from '../prisma/client.ts';
+import { Prisma, type PrismaClient } from '../prisma/client.ts';
 import type { TxSource } from '../prisma/enums.ts';
-import { parseAmount } from '../../money.ts';
+import { MAX_AMOUNT, amountError, parseAmount } from '../../money.ts';
 import { fromLocalInput } from '../../date.ts';
 import type { Ledger } from '../../countries.ts';
 
@@ -41,7 +41,10 @@ export async function saveTransaction(
 
 	const amount = parseAmount(f.amount);
 	if (amount === null)
-		return { ok: false, message: 'Сумма — число больше нуля, например 250 или 99,90' };
+		return {
+			ok: false,
+			message: amountError(f.amount) || 'Сумма — число больше нуля, например 250 или 99,90'
+		};
 
 	const occurredAt = fromLocalInput(f.occurredAt, tz);
 	if (!occurredAt) return { ok: false, message: 'Укажи дату и время' };
@@ -88,7 +91,92 @@ export async function saveTransaction(
 	return { ok: true, id: created.id };
 }
 
-export async function deleteTransaction(db: PrismaClient, userId: string, id: string) {
+/**
+ * Всё, чтобы вернуть удалённую операцию как была — с тем же id, источником и
+ * временем создания. Ходит через браузер (в «Отменить» тоста), поэтому при
+ * возврате каждое поле проверяется заново.
+ */
+export const txSnapshotSchema = z.object({
+	id: id.min(1),
+	type: z.enum(['EXPENSE', 'INCOME', 'TRANSFER', 'DEPOSIT']),
+	amount: z.number().int().positive().max(MAX_AMOUNT),
+	occurredAt: z.coerce.date(),
+	accountId: id.min(1),
+	toAccountId: id.nullable(),
+	categoryId: id.nullable(),
+	note: z.string().max(500).nullable(),
+	country: z.string().regex(/^[A-Z]{2}$/),
+	currency: z.string().regex(/^[A-Z]{3}$/),
+	source: z.enum(['WEB', 'TELEGRAM', 'APPLE_PAY']),
+	externalId: z.string().max(200).nullable(),
+	createdAt: z.coerce.date()
+});
+
+export type TxSnapshot = z.infer<typeof txSnapshotSchema>;
+
+/** Удаляет операцию и отдаёт её снимок для «Отменить»; null — такой нет. */
+export async function deleteTransactionWithSnapshot(
+	db: PrismaClient,
+	userId: string,
+	id: string
+): Promise<TxSnapshot | null> {
+	const row = await db.transaction.findFirst({ where: { id, userId } });
+	if (!row) return null;
 	const { count } = await db.transaction.deleteMany({ where: { id, userId } });
-	return count > 0;
+	if (!count) return null;
+	return {
+		id: row.id,
+		type: row.type,
+		amount: row.amount,
+		occurredAt: row.occurredAt,
+		accountId: row.accountId,
+		toAccountId: row.toAccountId,
+		categoryId: row.categoryId,
+		note: row.note,
+		country: row.country,
+		currency: row.currency,
+		source: row.source,
+		externalId: row.externalId,
+		createdAt: row.createdAt
+	};
+}
+
+/**
+ * Возвращает удалённую операцию по снимку. Счета и категория — только свои:
+ * чужой id в снимке не пройдёт. Категорию за это время могли удалить — тогда
+ * операция вернётся без категории; счёт удалить не могли бы, но проверяем.
+ */
+export async function restoreTransaction(
+	db: PrismaClient,
+	userId: string,
+	raw: unknown
+): Promise<SaveResult> {
+	const parsed = txSnapshotSchema.safeParse(raw);
+	if (!parsed.success) return { ok: false, message: 'Не получилось вернуть операцию' };
+	const s = parsed.data;
+
+	const own = (accountId: string) =>
+		db.account.findFirst({ where: { id: accountId, userId }, select: { id: true } });
+	const [account, to, category] = await Promise.all([
+		own(s.accountId),
+		s.toAccountId ? own(s.toAccountId) : null,
+		s.categoryId
+			? db.category.findFirst({ where: { id: s.categoryId, userId }, select: { id: true } })
+			: null
+	]);
+	if (!account || (s.toAccountId && !to)) {
+		return { ok: false, message: 'Счёт этой операции уже удалён' };
+	}
+
+	try {
+		await db.transaction.create({
+			data: { ...s, categoryId: category?.id ?? null, userId }
+		});
+	} catch (e) {
+		if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+			return { ok: false, message: 'Эта операция уже на месте' };
+		}
+		throw e;
+	}
+	return { ok: true, id: s.id };
 }

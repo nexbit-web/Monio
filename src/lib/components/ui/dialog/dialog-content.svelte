@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { Dialog as DialogPrimitive } from 'bits-ui';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { Button } from '$lib/components/ui/button/index.js';
 	import { cn, type WithoutChildrenOrChild } from '$lib/utils.js';
 	import * as Dialog from './index.js';
 	import DialogPortal from './dialog-portal.svelte';
@@ -28,20 +27,19 @@
 		bind:ref
 		data-slot="dialog-content"
 		class={cn(
-			'fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+			'fixed z-50 grid w-full [scrollbar-width:none] grid-cols-[minmax(0,1fr)] gap-3.5 overflow-y-auto overscroll-contain bg-popover px-4 pt-2.5 pb-4 text-[14px] leading-5 text-popover-foreground outline-none motion-reduce:animate-none max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[92dvh] max-sm:rounded-t-[16px] max-sm:pb-[calc(16px+env(safe-area-inset-bottom))] max-sm:duration-250 sm:top-1/2 sm:left-1/2 sm:max-h-[calc(100dvh-32px)] sm:max-w-[360px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[16px] sm:shadow-[0_24px_80px_rgba(0,0,0,0.25)] sm:duration-200 dark:ring-1 dark:ring-white/6 max-sm:data-open:animate-in max-sm:data-open:slide-in-from-bottom sm:data-open:animate-in sm:data-open:fade-in-0 sm:data-open:zoom-in-95 max-sm:data-closed:animate-out max-sm:data-closed:slide-out-to-bottom sm:data-closed:animate-out sm:data-closed:fade-out-0 sm:data-closed:zoom-out-95',
 			className
 		)}
 		{...restProps}
 	>
 		{@render children?.()}
 		{#if showCloseButton}
-			<DialogPrimitive.Close data-slot="dialog-close">
-				{#snippet child({ props })}
-					<Button variant="ghost" class="absolute top-2 right-2" size="icon-sm" {...props}>
-						<XIcon />
-						<span class="sr-only">Close</span>
-					</Button>
-				{/snippet}
+			<DialogPrimitive.Close
+				data-slot="dialog-close"
+				class="absolute top-2 right-1 grid size-11 place-items-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 sm:top-2.5 sm:right-2 sm:size-8"
+			>
+				<XIcon size={16} strokeWidth={2} />
+				<span class="sr-only">Закрыть</span>
 			</DialogPrimitive.Close>
 		{/if}
 	</DialogPrimitive.Content>

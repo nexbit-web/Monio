@@ -1,9 +1,10 @@
 /**
  * Курсы валют.
  *
- * Цель «$100 в месяц» — в валюте страны, где сейчас ведётся учёт:
- * usdRates(now, currency) — сколько этой валюты за $1 сейчас и на конец
- * каждого из прошлых месяцев (для итогов: «цель в октябре — по курсу на 31-е»).
+ * Цель наставника («100 $», «100 CHF» в месяц) — в валюте страны, где сейчас
+ * ведётся учёт: usdRates(now, currency) — сколько этой валюты за $1 сейчас и
+ * на конец каждого из прошлых месяцев (для итогов: «цель в октябре — по курсу
+ * на 31-е»); цель не в долларах — через доллар (advisor.ts, goalRates).
  *  - гривна — официальный курс НБУ (bank.gov.ua), одним запросом за полгода;
  *  - доллар — 1;
  *  - остальные — открытый бесплатный источник со всеми валютами мира
@@ -18,6 +19,7 @@
  */
 import { dayKeyOf, monthKeyOf, monthRange, shiftMonth } from '../date.ts';
 import { HISTORY_MONTHS, type UsdRates } from '../advisor.ts';
+import { CURRENCY_CODES } from '../countries.ts';
 
 const NBU = 'https://bank.gov.ua/NBU_Exchange/exchange_site';
 const TZ = 'Europe/Kyiv';
@@ -187,4 +189,37 @@ export function convertWith(
 	const a = table?.rates[from];
 	const b = table?.rates[to];
 	return a && b ? Math.round((amount * b) / a) : null;
+}
+
+/**
+ * Для выбора валюты цели: сколько валюты учёта ledger за единицу каждой
+ * валюты — так же, как посчитает наставник: доллар к гривне — по НБУ,
+ * остальные — по таблице, через доллар. Валют без курса в ответе нет.
+ */
+export async function goalRateTable(
+	ledger: string,
+	now = new Date(),
+	fetchFn: typeof fetch = fetch
+): Promise<Record<string, number>> {
+	const [base, table, uah] = await Promise.all([
+		ledger === 'USD' ? null : usdRates(now, ledger, fetchFn),
+		usdTable('latest', now, fetchFn),
+		ledger === 'UAH' ? null : usdRates(now, 'UAH', fetchFn)
+	]);
+	const ledgerPerUsd = base?.current ?? 1;
+	const perUsd = (code: string) =>
+		code === 'USD'
+			? 1
+			: code === ledger
+				? ledgerPerUsd
+				: code === 'UAH'
+					? uah?.current
+					: table?.rates[code];
+	const out: Record<string, number> = {};
+	for (const code of CURRENCY_CODES) {
+		const rate = perUsd(code);
+		if (rate) out[code] = ledgerPerUsd / rate;
+	}
+	out[ledger] = 1;
+	return out;
 }

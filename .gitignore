@@ -24,8 +24,6 @@ vite.config.ts.timestamp-*
 
 /src/lib/server/prisma
 
-# Бэкап старого фитнес-проекта
-/_archive
 
 # Локальные настройки ИИ-ассистента
 .claude/

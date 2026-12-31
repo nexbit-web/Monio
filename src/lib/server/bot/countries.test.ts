@@ -131,11 +131,11 @@ describe('в другой стране — только её записи, в е
 		await t.send('нз 100');
 		expect(t.mem.txs.at(-1)).toMatchObject({ type: 'TRANSFER', currency: 'PLN' });
 		// $100 по 4 zł = 400 zł
-		expect(t.tg.lastText()).toContain(`відкладено <b>$25 з $100</b> — ще ${m(300, 'PLN')}`);
+		expect(t.tg.lastText()).toContain(`відкладено <b>25 $ з 100 $</b> — ще ${m(300, 'PLN')}`);
 
 		await t.send(ACTIONS.advice.label);
 		expect(t.tg.lastText()).toContain(
-			`🎯 Ціль — <b>$100 на місяць</b>: ${m(400, 'PLN')} за курсом ${m(4, 'PLN')} за $1`
+			`🎯 Ціль — <b>100 $ на місяць</b>: ${m(400, 'PLN')} за курсом 4 zł за 1 $`
 		);
 	});
 

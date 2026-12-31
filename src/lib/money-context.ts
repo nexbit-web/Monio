@@ -18,7 +18,10 @@ export function useCurrency(): () => string {
 	return getContext<(() => string) | undefined>(CURRENCY_KEY) ?? (() => 'UAH');
 }
 
-export type Money = (kop: number, opts?: { sign?: boolean; symbol?: boolean }) => string;
+export type Money = (
+	kop: number,
+	opts?: { sign?: boolean; symbol?: boolean; fixed?: boolean }
+) => string;
 
 /** money(25000) → «250 ₴» (или «250 zł» в Польше). */
 export function useMoney(): Money {

@@ -34,7 +34,13 @@ export type ToastOptions = {
 	/** Свій значок замість значка тону, і колір кружечка під ним. */
 	icon?: Component;
 	iconClass?: string;
+	/** Темна пігулка знизу замість картки згори — див. toast.snack. */
+	snack?: boolean;
+	/** Значок зліва в пігулці: галочка, кошик, архів, попередження. */
+	mark?: SnackMark;
 };
+
+export type SnackMark = 'check' | 'trash' | 'archive' | 'warning';
 
 export type ToastItem = ToastOptions & { id: string; tone: ToastTone; title: string };
 
@@ -131,14 +137,40 @@ export const toasts = new ToastStore();
 
 type Show = (title: string, options?: ToastOptions) => string;
 
+/**
+ * По правилам дизайнера тостер один: тёмная пилюля снизу. Новый заменяет
+ * старый на месте. Тон задаёт значок слева: готово — зелёная галочка,
+ * ошибка и предупреждение — бурштиновый треугольник.
+ */
+const MARK_OF: Partial<Record<ToastTone, SnackMark>> = {
+	success: 'check',
+	error: 'warning',
+	warning: 'warning'
+};
+
+function pill(tone: ToastTone, title: string, options: ToastOptions = {}): string {
+	const interactive = Boolean(options.undo || options.actions?.length);
+	const text = options.subject ? `${title}: ${options.subject}` : title;
+	return toasts.show(tone, text, {
+		id: 'snack',
+		mark: MARK_OF[tone],
+		// с «Отменить» или «Повторить» — 8 с, просто сообщение — 4 с, ошибка — 6 с
+		duration: interactive ? 8000 : tone === 'error' || tone === 'warning' ? 6000 : 4000,
+		...options,
+		subject: undefined,
+		snack: true
+	});
+}
+
 const toast = {
-	success: ((title, options) => toasts.show('success', title, options)) as Show,
-	error: ((title, options) => toasts.show('error', title, options)) as Show,
-	info: ((title, options) => toasts.show('info', title, options)) as Show,
-	warning: ((title, options) => toasts.show('warning', title, options)) as Show,
-	loading: ((title, options) => toasts.show('loading', title, options)) as Show,
-	/** Нейтральний рядок без значка: «Товар видалено.» */
-	message: ((title, options) => toasts.show('neutral', title, options)) as Show,
+	success: ((title, options) => pill('success', title, options)) as Show,
+	error: ((title, options) => pill('error', title, options)) as Show,
+	info: ((title, options) => pill('info', title, options)) as Show,
+	warning: ((title, options) => pill('warning', title, options)) as Show,
+	loading: ((title, options) => pill('loading', title, { duration: Infinity, ...options })) as Show,
+	message: ((title, options) => pill('neutral', title, options)) as Show,
+	/** «Изменения сохранены · Отменить» — значок задаёт mark. */
+	snack: ((title, options) => pill('neutral', title, options)) as Show,
 	dismiss: (id?: string) => toasts.dismiss(id)
 };
 

@@ -31,6 +31,7 @@
 
 	let {
 		value = $bindable(),
+		open = $bindable(false),
 		name = 'country',
 		id,
 		onchange,
@@ -40,6 +41,8 @@
 		contentClass = 'w-(--bits-popover-anchor-width)'
 	}: {
 		value: string;
+		/** открыто ли меню: снаружи — чтобы закрыть, когда кнопка прячется */
+		open?: boolean;
 		name?: string;
 		/** для <label for> — получает кнопка-поле */
 		id?: string;
@@ -59,7 +62,6 @@
 
 	const ALL = countriesSorted('ru');
 
-	let open = $state(false);
 	let query = $state('');
 	let active = $state(0);
 	let list = $state<HTMLElement | null>(null);
@@ -161,9 +163,11 @@
 			align="start"
 			sideOffset={side === 'right' ? 12 : 4}
 			collisionPadding={8}
-			class="z-50 flex max-h-(--bits-popover-content-available-height) {contentClass} origin-(--bits-popover-content-transform-origin) flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-[0_8px_30px_-8px_rgba(0,0,0,0.18),0_1px_3px_rgba(0,0,0,0.06)] data-[side=bottom]:slide-in-from-top-1 data-[side=right]:slide-in-from-left-1 data-[side=top]:slide-in-from-bottom-1 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.98] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98] dark:shadow-[0_10px_34px_-8px_rgba(0,0,0,0.7)]"
+			class="z-50 flex max-h-(--bits-popover-content-available-height) {contentClass} origin-(--bits-popover-content-transform-origin) flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-[0_8px_30px_-8px_rgba(0,0,0,0.18),0_1px_3px_rgba(0,0,0,0.06)] data-[side=bottom]:slide-in-from-top-1 data-[side=right]:slide-in-from-left-1 data-[side=top]:slide-in-from-bottom-1 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.98] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98] dark:border-menu-line dark:bg-menu dark:shadow-[0_10px_34px_-8px_rgba(0,0,0,0.7)]"
 		>
-			<div class="flex shrink-0 items-center gap-2 border-b border-border px-2.5">
+			<div
+				class="flex shrink-0 items-center gap-2 border-b border-border px-2.5 dark:border-line-strong"
+			>
 				<Search size={14} class="shrink-0 text-muted-foreground" />
 				<input
 					bind:value={query}

@@ -1,6 +1,8 @@
 /**
- * Финансовый наставник. Цель одна — откладывать каждый месяц $100 (сумму
- * можно поменять в настройках).
+ * Финансовый наставник. Цель одна — откладывать каждый месяц сколько-то в
+ * выбранной валюте: «100 $», «5 000 ₴», «100 CHF» (goal.ts). Цель действует
+ * с месяца, когда её поставили, и дальше, пока её не поменяли; прошлые месяцы
+ * судим по цели, которая была тогда.
  *
  * Отложено — только то, что человек сам отложил: перевёл на счёт «Накопления»
  * (в боте — «нз 1000» или «відклав 1000», в CRM — перевод на этот счёт).
@@ -15,11 +17,11 @@
  *    больше).
  *
  * Без сумм по категориям — никаких «на еду — не больше 3 000 ₴».
- * Цель в гривнах — по курсу НБУ (server/rates.ts): для этого месяца —
- * последний курс, для прошлых — на последний день месяца.
+ * Цель в валюте учёта — по курсу (server/rates.ts; доллар к гривне — НБУ):
+ * для этого месяца — последний курс, для прошлых — на последний день месяца.
  *
  * Чистые функции: данные на входе — выводы на выходе, без базы и сети. Модуль
- * общий для CRM и бота; тексты рисуют отдельно: CRM по-русски (advice-ru.ts),
+ * общий для CRM и бота; тексты рисуют отдельно: CRM по-русски (mentor.ts),
  * бот по-украински (bot/advice-text.ts). Все суммы — копейки.
  */
 import {
@@ -32,6 +34,7 @@ import {
 	zonedParts
 } from './date.ts';
 import type { Ledger } from './countries.ts';
+import { goalAmount, goalAt, type GoalPlan, type GoalSetting } from './goal.ts';
 
 export type Kind = 'EXPENSE' | 'INCOME';
 export type AccountType = 'CARD' | 'CASH' | 'SAVINGS' | 'OTHER';
@@ -46,7 +49,11 @@ export type AdvisorCategory = {
 /** Сумма операций одного типа одной категории за месяц («2026-11»). */
 export type MonthCell = { month: string; type: Kind; categoryId: string | null; total: number };
 
-/** Сколько валюты страны за $1 (для гривны — курс НБУ). */
+/**
+ * Курс: сколько одной валюты за единицу другой. usdRates — сколько валюты
+ * страны за $1 (для гривны — курс НБУ); у цели — сколько валюты учёта за
+ * единицу валюты цели.
+ */
 export type UsdRates = {
 	/** последний курс */
 	current: number;
@@ -67,16 +74,16 @@ export type AdvisorInput = {
 	categories: AdvisorCategory[];
 	/** самая ранняя операция — с неё начался учёт */
 	firstTxAt: Date | null;
-	/** цель: сколько долларов откладывать в месяц */
-	goalUsd: number;
-	rates: UsdRates;
+	/** цели по месяцам */
+	goals: GoalPlan;
+	/** по валюте цели: сколько валюты учёта за её единицу — сейчас и на конец месяцев */
+	rates: Record<string, UsdRates>;
 	/** валюта страны, в которой ведётся учёт; суммы — в её сотых долях */
 	currency?: string;
 };
 
 // ── Правила ─────────────────────────────────────────────────────────────
 
-export const DEFAULT_GOAL_USD = 100;
 /** Средний месяц — по стольким последним полным месяцам. */
 export const LOOKBACK_MONTHS = 3;
 /** Итоги — за столько прошлых месяцев. */
@@ -109,29 +116,20 @@ const floorUah = (kop: number) => Math.floor(kop / 100) * 100;
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
-/**
- * Копейки → целые доллары, вниз: 4 520 ₴ по 45,39 → $99, чтобы невыполненная
- * цель не выглядела как «$100 из $100». Запас 0,02 — цель округлена до гривны,
- * и ровно выполненная не должна стать «$99».
- */
-export const toUsd = (kop: number, rate: number) => Math.floor(kop / 100 / rate + 0.02);
-/** …вверх — для «не хватило»: 19 ₴ → $1. */
-export const toUsdUp = (kop: number, rate: number) =>
-	Math.max(1, Math.ceil(kop / 100 / rate - 0.02));
-/** Доллары → копейки, до целой гривны: $100 по 45,39 → 4 539 ₴. */
-export const fromUsd = (usd: number, rate: number) => Math.round(usd * rate) * 100;
-
 // ── Результат ───────────────────────────────────────────────────────────
 
 export type CategoryRef = { id: string | null; name: string; icon: string | null };
 
 export type Goal = {
-	usd: number;
-	/** ₴ за $1 */
+	/** сколько откладывать в месяц — целых единиц валюты currency */
+	value: number;
+	/** валюта цели */
+	currency: string;
+	/** валюты учёта за 1 единицу валюты цели; та же валюта — 1 */
 	rate: number;
 	/** день курса; null — курс примерный */
 	rateDate: string | null;
-	/** цель в гривнах по этому курсу */
+	/** цель в валюте учёта по этому курсу */
 	amount: number;
 };
 
@@ -173,9 +171,11 @@ export type GoalMonth = {
 	expense: number;
 	/** отложено вручную */
 	saved: number;
-	/** ₴ за $1 на конец месяца */
+	/** цель, которая действовала в этом месяце */
+	target: GoalSetting;
+	/** валюты учёта за 1 единицу валюты цели — на конец месяца */
 	rate: number;
-	/** цель в гривнах по этому курсу */
+	/** цель в валюте учёта по этому курсу */
 	goal: number;
 	met: boolean;
 	/** пусто, если цель выполнена */
@@ -263,12 +263,20 @@ export function analyze(input: AdvisorInput): Advice {
 	};
 	const savedIn = (m: string) => input.saved.get(m) ?? 0;
 
-	const goalUsd = input.goalUsd > 0 ? input.goalUsd : DEFAULT_GOAL_USD;
+	/** курс валюты цели на конец месяца m; нет — последний */
+	const rateOf = (currency: string, m: string) => {
+		const r = rates[currency];
+		if (!r) throw new Error(`нет курса ${currency}`);
+		return r.monthEnd[m] ?? r.current;
+	};
+	const goalNow = goalAt(input.goals, month);
+	const nowRates = rates[goalNow.currency];
+	if (!nowRates) throw new Error(`нет курса ${goalNow.currency}`);
 	const goal: Goal = {
-		usd: goalUsd,
-		rate: rates.current,
-		rateDate: rates.date,
-		amount: fromUsd(goalUsd, rates.current)
+		...goalNow,
+		rate: nowRates.current,
+		rateDate: nowRates.date,
+		amount: goalAmount(goalNow.value, nowRates.current)
 	};
 
 	// ── С какого момента ведётся учёт и какие месяцы полные ─────────────
@@ -440,8 +448,9 @@ export function analyze(input: AdvisorInput): Advice {
 		const t = totalsOf(key);
 		const monthSaved = savedIn(key);
 		if (t.empty && monthSaved === 0) continue;
-		const rate = rates.monthEnd[key] ?? rates.current;
-		const target = fromUsd(goalUsd, rate);
+		const setting = goalAt(input.goals, key);
+		const rate = rateOf(setting.currency, key);
+		const target = goalAmount(setting.value, rate);
 		const met = monthSaved >= target;
 
 		// с чем сравниваем: до трёх полных месяцев перед этим, где что-то записано
@@ -459,6 +468,7 @@ export function analyze(input: AdvisorInput): Advice {
 			income: t.income,
 			expense: t.expense,
 			saved: monthSaved,
+			target: setting,
 			rate,
 			goal: target,
 			met,
@@ -516,9 +526,14 @@ export interface AdvisorSource {
 		ledger: Ledger
 	): Promise<Map<string, number>>;
 	firstTxAt(userId: string, ledger: Ledger): Promise<Date | null>;
+	/** цели человека по месяцам (server/finance/goal.ts) */
+	goalPlan(userId: string): Promise<GoalPlan>;
 	/** сколько валюты currency за $1 (server/rates.ts) */
 	usdRates(now: Date, currency: string): Promise<UsdRates>;
 }
+
+/** Чей совет: ledger — страна, где сейчас ведётся учёт. */
+export type AdvisorUser = { id: string; tz: string; ledger: Ledger };
 
 /** Диапазон, который нужен наставнику: HISTORY_MONTHS прошлых месяцев и текущий. */
 export function advisorRange(now: Date, tz: string): { start: Date; end: Date } {
@@ -529,25 +544,88 @@ export function advisorRange(now: Date, tz: string): { start: Date; end: Date } 
 	};
 }
 
+/** a за $1 и b за $1 → сколько a за 1 b. */
+function cross(a: UsdRates, b: UsdRates): UsdRates {
+	const monthEnd: Record<string, number> = {};
+	for (const [m, r] of Object.entries(a.monthEnd)) {
+		const other = b.monthEnd[m];
+		if (other) monthEnd[m] = r / other;
+	}
+	const date = a.date && b.date ? (a.date < b.date ? a.date : b.date) : null;
+	return { current: a.current / b.current, date, monthEnd };
+}
+
 /**
- * Всё для совета — пятью параллельными запросами. Наставник смотрит только на
- * страну, в которой сейчас ведётся учёт (ledger): её доходы, расходы, отложенное
- * и цель $100 в её валюте.
+ * Курсы для целей в валютах currencies: сколько валюты учёта за единицу
+ * каждой — сейчас и на конец месяцев months. Та же валюта — 1, без запросов;
+ * другая — через доллар: (валюта учёта за $1) / (валюта цели за $1).
+ * base — курс валюты учёта к доллару, если его уже запросили.
+ */
+export async function goalRates(
+	source: Pick<AdvisorSource, 'usdRates'>,
+	now: Date,
+	tz: string,
+	ledger: string,
+	currencies: Iterable<string>,
+	months: string[],
+	base?: Promise<UsdRates>
+): Promise<Record<string, UsdRates>> {
+	const one: UsdRates = {
+		current: 1,
+		date: dayKeyOf(now, tz),
+		monthEnd: Object.fromEntries(months.map((m) => [m, 1]))
+	};
+	const out: Record<string, UsdRates> = { [ledger]: one };
+	const need = [...new Set(currencies)].filter((c) => c !== ledger);
+	if (!need.length) return out;
+	const perUsd = (code: string) =>
+		code === 'USD' ? Promise.resolve(one) : source.usdRates(now, code);
+	const [ledgerUsd, ...goalUsd] = await Promise.all([
+		ledger === 'USD' ? one : (base ?? perUsd(ledger)),
+		...need.map(perUsd)
+	]);
+	need.forEach((code, i) => (out[code] = cross(ledgerUsd, goalUsd[i])));
+	return out;
+}
+
+/** Месяц now и HISTORY_MONTHS прошлых — у каждого может быть своя цель. */
+function adviceMonths(now: Date, tz: string): string[] {
+	const month = monthKeyOf(now, tz);
+	return Array.from({ length: HISTORY_MONTHS + 1 }, (_, i) => shiftMonth(month, -i));
+}
+
+/**
+ * Всё для совета — параллельными запросами. Наставник смотрит только на
+ * страну, в которой сейчас ведётся учёт (ledger): её доходы, расходы,
+ * отложенное и цель в её валюте.
  */
 export async function loadAdvice(
 	source: AdvisorSource,
-	user: { id: string; tz: string; goalUsd: number; ledger: Ledger },
+	user: AdvisorUser,
 	now = new Date()
 ): Promise<Advice> {
 	const range = advisorRange(now, user.tz);
 	const { ledger } = user;
-	const [cells, saved, categories, firstTxAt, rates] = await Promise.all([
+	// курс валюты учёта к доллару нужен почти всегда — просим сразу, а не после целей
+	const base = ledger.currency === 'USD' ? undefined : source.usdRates(now, ledger.currency);
+	base?.catch(() => {}); // цель в той же валюте — курс не понадобится, и его ошибка тоже
+	const [cells, saved, categories, firstTxAt, goals] = await Promise.all([
 		source.monthCells(user.id, user.tz, range, ledger),
 		source.savedByMonth(user.id, user.tz, range, ledger),
 		source.categories(user.id, true),
 		source.firstTxAt(user.id, ledger),
-		source.usdRates(now, ledger.currency)
+		source.goalPlan(user.id)
 	]);
+	const months = adviceMonths(now, user.tz);
+	const rates = await goalRates(
+		source,
+		now,
+		user.tz,
+		ledger.currency,
+		months.map((m) => goalAt(goals, m).currency),
+		months,
+		base
+	);
 	return analyze({
 		now,
 		tz: user.tz,
@@ -555,8 +633,32 @@ export async function loadAdvice(
 		saved,
 		categories,
 		firstTxAt,
-		goalUsd: user.goalUsd,
+		goals,
 		rates,
 		currency: ledger.currency
 	});
+}
+
+/**
+ * Только цель месяца month — для «🐷 Відкласти» и строки после «нз»: сколько
+ * это в валюте учёта, без всего остального совета.
+ */
+export async function loadGoal(
+	source: Pick<AdvisorSource, 'goalPlan' | 'usdRates'>,
+	user: AdvisorUser,
+	month: string,
+	now = new Date()
+): Promise<Goal> {
+	const setting = goalAt(await source.goalPlan(user.id), month);
+	const all = await goalRates(
+		source,
+		now,
+		user.tz,
+		user.ledger.currency,
+		[setting.currency],
+		[month]
+	);
+	const rates = all[setting.currency];
+	const rate = rates.monthEnd[month] ?? rates.current;
+	return { ...setting, rate, rateDate: rates.date, amount: goalAmount(setting.value, rate) };
 }

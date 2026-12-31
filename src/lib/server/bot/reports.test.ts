@@ -119,7 +119,7 @@ describe('«🐷 Відкласти»', () => {
 		});
 		const text = t.tg.lastText();
 		expect(text).toContain(`✅ <b>${m(1_000)}</b> · 🐷 Відкладено → Накопления`);
-		expect(text).toContain(`🎯 Листопад: відкладено <b>$25 з $100</b> — ще ${m(3_000)}`);
+		expect(text).toContain(`🎯 Листопад: відкладено <b>25 $ з 100 $</b> — ще ${m(3_000)}`);
 		// трата не записана — это не расход
 		expect(t.mem.txs.filter((x) => x.type === 'EXPENSE')).toHaveLength(0);
 	});
@@ -134,7 +134,7 @@ describe('«🐷 Відкласти»', () => {
 		expect(plain).toMatchObject({ amount: uah(1_000), note: null });
 		// счёт «Накопления» один — второй не заводит
 		expect(savingsAccounts()).toHaveLength(1);
-		expect(t.tg.lastText()).toContain('відкладено <b>$87 з $100</b>');
+		expect(t.tg.lastText()).toContain('відкладено <b>87 $ з 100 $</b>');
 	});
 
 	it('кнопка: сколько отложено и «отложить остаток» одним нажатием', async () => {
@@ -142,14 +142,14 @@ describe('«🐷 Відкласти»', () => {
 		await t.send(ACTIONS.save.label);
 		const msg = t.tg.lastSent();
 		expect(msg.text).toContain('🐷 <b>Відкласти</b>');
-		expect(msg.text).toContain(`відкладено <b>$25 з $100</b> — ще ${m(3_000)}`);
+		expect(msg.text).toContain(`відкладено <b>25 $ з 100 $</b> — ще ${m(3_000)}`);
 		expect(msg.text).toContain('перекажу з «Карта» на «Накопления»');
 		expect(callbacks(msg)).toEqual([`sv:${uah(3_000)}`]);
-		expect(buttons(msg)[0].text).toBe(`🐷 Відкласти ${m(3_000)} — до $100`);
+		expect(buttons(msg)[0].text).toBe(`🐷 Відкласти ${m(3_000)} — до 100 $`);
 
 		await t.tap(`sv:${uah(3_000)}`);
 		expect(transfers()).toHaveLength(2);
-		expect(t.tg.lastText()).toContain('✅ Листопад: відкладено $100 — ціль $100 виконано!');
+		expect(t.tg.lastText()).toContain('✅ Листопад: відкладено 100 $ — ціль 100 $ виконано!');
 
 		// цель выполнена — кнопки «отложить остаток» больше нет
 		await t.send('нз');
@@ -196,6 +196,46 @@ describe('«🐷 Відкласти»', () => {
 
 // ── Экраны ──────────────────────────────────────────────────────────────
 
+describe('своя цель — в любой валюте', () => {
+	it('в гривнах — отложенное тоже в гривнах, без курса', async () => {
+		user().goals.push({ month: '2026-11', value: 5_000, currency: 'UAH' });
+		saved(1_000, '2026-11-20T09:00:00Z');
+		await t.send(ACTIONS.save.label);
+		const msg = t.tg.lastSent();
+		expect(msg.text).toContain(`відкладено <b>${m(1_000)} з ${m(5_000)}</b> — ще ${m(4_000)}`);
+		expect(buttons(msg)[0].text).toBe(`🐷 Відкласти ${m(4_000)} — до ${m(5_000)}`);
+	});
+
+	it('во франках — по курсу: 100 CHF = 5 000 ₴', async () => {
+		user().goals.push({ month: '2026-11', value: 100, currency: 'CHF' });
+		await t.send('нз 1000');
+		expect(t.tg.lastText()).toContain(`відкладено <b>20 CHF з 100 CHF</b> — ще ${m(4_000)}`);
+	});
+
+	it('«💡 Поради» — цель и курс к ней', async () => {
+		user().goals.push({ month: '2026-11', value: 100, currency: 'CHF' });
+		await t.tap('adv');
+		expect(t.tg.lastText()).toContain(
+			`🎯 Ціль — <b>100 CHF на місяць</b>: ${m(5_000)} за курсом 50 ₴ за 1 CHF`
+		);
+	});
+
+	it('итог прошлого месяца — по той цели, что была тогда', async () => {
+		seedHistory();
+		saved(5_000, '2026-11-20T09:00:00Z');
+		// с декабря — новая цель; ноябрь остаётся при 100 $
+		user().goals.push({ month: '2026-12', value: 200, currency: 'USD' });
+		const dec1 = at('2026-12-01T17:30:00Z');
+		vi.setSystemTime(dec1);
+		await sendDueReports(t.mem.store, t.bot.api, dec1);
+		const text = t.tg.lastText();
+		expect(text).toContain(
+			`✅ <b>Листопад: ціль виконано</b> — відкладено 125 $ (${m(5_000)}), на 25 $ більше.`
+		);
+		expect(text).toContain(`<b>На новий місяць</b> — ціль 200 $ (${m(8_000)})`);
+	});
+});
+
 describe('«📈 Тиждень»', () => {
 	it('кнопка присылает отчёт за текущую неделю с целью месяца', async () => {
 		seedHistory();
@@ -206,9 +246,9 @@ describe('«📈 Тиждень»', () => {
 		expect(text).toContain(`🟢 Доходи: <b>${m(40_000)}</b>`);
 		expect(text).toContain(`🔴 Витрати: <b>${m(2_200)}</b>`);
 		expect(text).toContain(`Продукты — ${m(1_500)}`);
-		expect(text).toContain('🎯 Ціль — <b>$100 на місяць</b>');
+		expect(text).toContain('🎯 Ціль — <b>100 $ на місяць</b>');
 		expect(text).toContain('📅 <b>Листопад</b>');
-		expect(text).toContain('відкладено <b>$0 з $100</b>');
+		expect(text).toContain('відкладено <b>0 $ з 100 $</b>');
 		expect(callbacks(msg)).toEqual(['w:2026-11-09', 'adv', 'wr:0:2026-11-16']);
 		expect(buttons(msg).map((b) => b.text)).toContain(T_REPORTS.weeklyOff);
 	});
@@ -251,10 +291,10 @@ describe('«💡 Поради»', () => {
 		const text = t.tg.lastText();
 		expect(text).toContain('💡 <b>Фінансовий наставник</b>');
 		expect(text).toContain(
-			`🎯 Ціль — <b>$100 на місяць</b>: ${m(4_000)} за курсом НБУ ${m(40)} за $1`
+			`🎯 Ціль — <b>100 $ на місяць</b>: ${m(4_000)} за курсом НБУ 40 ₴ за 1 $`
 		);
 		expect(text).toContain(`📅 <b>Листопад</b>: зароблено ${m(40_000)}, витрачено ${m(2_200)}`);
-		expect(text).toContain(`відкладено <b>$0 з $100</b> — ще ${m(4_000)}`);
+		expect(text).toContain(`відкладено <b>0 $ з 100 $</b> — ще ${m(4_000)}`);
 		// свободных денег хватает — подсказывает отложить сразу
 		expect(text).toContain('<code>нз 4000</code>');
 		expect(text).toContain(
@@ -379,7 +419,7 @@ describe('рассылка по расписанию', () => {
 🟢 Доходи: <b>${m(40_000)}</b>`)
 		).toBe(true);
 		expect(text).toContain(
-			`✅ <b>Листопад: ціль виконано</b> — відкладено $125 (${m(5_000)}), на $25 більше.`
+			`✅ <b>Листопад: ціль виконано</b> — відкладено 125 $ (${m(5_000)}), на 25 $ більше.`
 		);
 		expect(text).toContain('💡 <b>На новий місяць</b>');
 		expect(user().lastMonthlyReport).toBe('2026-11');
@@ -394,7 +434,7 @@ describe('рассылка по расписанию', () => {
 		await run(dec1);
 		const text = t.tg.lastText();
 		expect(text).toContain(
-			`❌ <b>Листопад: ціль не виконано</b> — відкладено $25 (${m(1_000)}), до $100 забракло $75.`
+			`❌ <b>Листопад: ціль не виконано</b> — відкладено 25 $ (${m(1_000)}), до 100 $ забракло 75 $.`
 		);
 		// 40 000 − 2 200 − 1 000 отложенных
 		expect(text).toContain(

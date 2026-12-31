@@ -44,7 +44,7 @@
 		</Step>
 		<Step title="Connect the Telegram bot">
 			<p>
-				<a href="/settings#telegram">Настройки → Telegram-бот</a> (Settings → Telegram bot) →
+				<a href="/settings#telegram">Настройки → Telegram</a> (Settings → Telegram) →
 				<span class="key">Подключить Telegram</span>. The bot opens — press Start. The link works
 				once and lasts 15 minutes.
 			</p>
@@ -92,8 +92,8 @@
 			},
 			{
 				icon: Gauge,
-				title: 'Goal — $100 a month',
-				text: 'Saved some money? Send the bot «нз 1000». At the end of the month the Coach tells you whether you hit the goal, and if not — why.'
+				title: 'Goal — save every month',
+				text: 'Your own amount and currency: $100, 5,000 ₴, 100 CHF. Saved some money? Send the bot «нз 1000». At the end of the month the Coach tells you whether you hit the goal, and if not — why.'
 			},
 			{
 				icon: Wallet,
@@ -295,7 +295,7 @@
 			{
 				cmd: '/save',
 				key: '🐷 Відкласти',
-				text: 'How much of the $100 you saved this month; to save — «нз 1000» or «відклав 1000»'
+				text: 'How much of the goal you saved this month; to save — «нз 1000» or «відклав 1000»'
 			},
 			{
 				cmd: '/country',
@@ -421,8 +421,14 @@
 	</Figure>
 	<p>
 		Fixing a category with «Категорія» teaches it too. Learned words are listed in
-		<a href="/categories">Категории</a>, where you can add your own: a stem without the ending,
-		comma-separated. Your own word always beats the dictionary.
+		<a href="/categories">Категории</a>: open a category and type your own into «Новое слово» (new
+		word) — a stem without the ending. Your own word always beats the dictionary.
+	</p>
+	<p>
+		Every category has its own icon: icons already in use aren't offered. A category you don't need
+		can be archived or deleted — its transactions stay, just «Без категории» (uncategorized), and
+		its icon is freed. Any change can be undone right away with «Отменить» (undo) at the bottom of
+		the screen.
 	</p>
 	<p class="muted">
 		"For whom" words («маме») and choosing «Другое» (other) are not remembered — that's a fix for
@@ -436,11 +442,11 @@
 	lead="Pay with your phone and the expense records itself: amount, shop and category. With no internet the payment waits on the iPhone and goes later."
 >
 	<Steps>
-		<Step title="Issue a token">
+		<Step title="Issue a key">
 			<p>
 				<a href="/settings#applepay">Settings → Apple Pay</a> →
-				<span class="key">Выпустить токен</span>. Copy the token and the address — the token is
-				shown only once.
+				<span class="key">Подключить</span> (Connect). Copy the key and the address — the key is shown
+				only once.
 			</p>
 		</Step>
 		<Step title="Create a queue folder">
@@ -471,7 +477,7 @@
 			Inside the loop — <b>Get Contents of URL</b>: the address from settings (<code
 				>…/api/transactions</code
 			>), method <b>POST</b>, headers <code>Authorization</code> =
-			<code>Bearer</code>, a space and the token, and <code>Content-Type</code> =
+			<code>Bearer</code>, a space and the key, and <code>Content-Type</code> =
 			<code>application/json</code>, request body — <b>File</b> → “Repeat Item”.
 		</li>
 		<li><b>Get Dictionary Value</b> for the key <code>ok</code> in “Contents of URL”.</li>
@@ -552,14 +558,13 @@
 				</tr>
 				<tr>
 					<td><span class="navcell"><NavIcon name="advisor" size={16} /> Наставник</span></td>
-					<td
-						>Coach: the $100 monthly goal — how much is saved, how much you can spend, past months.</td
-					>
+					<td>Coach: the monthly goal — how much is saved, how much you can spend, past months.</td>
 				</tr>
 				<tr>
 					<td><span class="navcell"><NavIcon name="transactions" size={16} /> Операции</span></td>
 					<td
-						>Every record: filter by category, account and dates, search comments, export to CSV.</td
+						>Every record by day: filter by account, category and source, export to CSV. Deleted by
+						mistake — «Отменить» at the bottom brings it back.</td
 					>
 				</tr>
 				<tr>
@@ -588,34 +593,37 @@
 <Section
 	lang="en"
 	id="advisor"
-	lead="One goal — save $100 a month. The Coach tracks whether it's working and tells you how much you can spend."
+	lead="One goal — save your own amount every month, in any currency. The Coach tracks whether it's working and tells you how much you can spend."
 >
 	<Steps>
 		<Step title="Saved money — tell the bot">
 			<p>
 				<Copy text="нз 1000" /> or <Copy text="відклав 1000" /> — the bot moves the money from your main
-				account to the «Накопления» (savings) account, creating it if needed. On the website — a transfer
-				to that account.
+				account to the «Накопления» (savings) account, creating it if needed. On the website — the «Отложить»
+				(put aside) button in <a href="/advisor">Наставник</a> (Coach).
 			</p>
 		</Step>
 		<Step title="See how much is left">
 			<p>
 				The «🐷 Відкласти» button in the bot or the <a href="/advisor">Наставник</a> (Coach) section:
-				how much of the $100 you've saved and how much you can spend per day to still save the rest.
+				how much of the goal you've saved and how much you can spend per day to still save the rest.
 			</p>
 		</Step>
 	</Steps>
 	<Callout>
 		Only <b>what you set aside yourself</b> counts toward the goal — not what's simply left on the
-		card. $100 is converted to hryvnias at the NBU rate; change the amount in
-		<a href="/settings#reports">Настройки</a>.
+		card. The goal starts at $100; change the amount and currency in
+		<a href="/advisor">Наставник</a> (Coach): «Изменить цель». A goal in another currency is converted
+		to your ledger currency at the current rate (dollar to hryvnia — NBU): you save in hryvnias, the goal
+		is, say, 100 francs. A new goal applies from this month on until you change it; past months keep the
+		goal they had.
 	</Callout>
 	<p>
 		The Coach also tells you whether your income covers the goal in a usual month and how much you
 		can spend then. On the 1st the bot sends the result: whether you hit the goal and by how much,
 		and if not — why: the money was there but not set aside, income was lower than usual, or
 		spending was higher. Every Sunday — a weekly report (<Copy text="/week" />). Turn it off with
-		the button under the report or in <a href="/settings#reports">Настройки</a>.
+		the button under the report or in <a href="/settings#reports">Настройки → Telegram</a>.
 	</p>
 </Section>
 
@@ -634,8 +642,8 @@
 		</Step>
 		<Step title="Record as usual">
 			<p>
-				<Copy text="250 продукты" /> means 250 złoty in Poland. Totals, accounts, the Coach and the $100
-				goal are Polish only too, in złoty.
+				<Copy text="250 продукты" /> means 250 złoty in Poland. Totals, accounts, the Coach and the goal
+				are Polish only too, in złoty.
 			</p>
 		</Step>
 		<Step title="Back home — switch back">
@@ -680,12 +688,15 @@
 			<Copy text="250 кофе нал" />
 		</li>
 		<li>
-			<b>Transfers</b> are made on the website: new transaction → «Перевод» (transfer) → from and to accounts.
-			The bot can't record transfers.
+			<b>Transfers</b> are made on the website: «Счета» (Accounts) → «Перевести» (transfer) — amount,
+			from and to. Before you confirm you see what each balance will become; afterwards there's «Отменить»
+			(undo). «Отложить сумму» (put aside) on an empty savings account opens a transfer straight into
+			it. The bot can't record transfers.
 		</li>
 		<li>
-			<b>Archive</b> hides an account but keeps its transactions. Only an account with no transactions
-			can be deleted for good.
+			<b>Archive</b> hides an account but keeps its transactions: the «···» menu → «Убрать в архив». Make
+			another account the main one first («Сделать основным»). Only an account with no transactions can
+			be deleted for good.
 		</li>
 	</ul>
 </Section>
@@ -767,26 +778,27 @@
 		</Faq>
 		<Faq q="Can I connect a second phone?">
 			<p>
-				Yes: <a href="/settings#telegram">Настройки → Telegram-бот</a> →
-				<span class="key">Подключить ещё один Telegram</span>.
+				Yes: <a href="/settings#telegram">Настройки → Telegram</a> →
+				<span class="key">Подключить ещё один</span>.
 			</p>
 		</Faq>
 		<Faq q="How do I export transactions to Excel?">
 			<p>
-				All transactions — <a href="/settings#data">Настройки → Данные</a> (Settings → Data). Only
-				the filtered ones — the «CSV» button in <a href="/transactions">Операции</a>. The file opens
-				in Excel and Google Sheets.
+				All transactions — <a href="/settings#data">Настройки → Общие</a> (Settings → General) →
+				«Скачать CSV». Only the filtered ones — «Скачать CSV» in
+				<a href="/transactions">Операции</a>. The file opens in Excel and Google Sheets.
 			</p>
 		</Faq>
 		<Faq q="An expense landed on the wrong day">
 			<p>
-				Check your time zone: <a href="/settings#region">Настройки → Страна и время</a> (Settings → Country
-				and time). FinTrack uses it to decide where a day and a month end.
+				Check your time zone: <a href="/settings#region">Настройки → Общие</a> (Settings → General). FinTrack
+				uses it to decide where a day and a month end.
 			</p>
 		</Faq>
 		<Faq q="How do I turn on dark mode?">
 			<p>
-				<a href="/settings#appearance">Настройки</a> → «Режим» (mode): light, dark or follow the system.
+				<a href="/settings#appearance">Настройки → Общие</a> → «Тема» (theme): light, dark or follow the
+				system.
 			</p>
 		</Faq>
 		<Faq q="The bot doesn't answer">

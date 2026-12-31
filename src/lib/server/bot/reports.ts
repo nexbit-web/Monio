@@ -30,7 +30,6 @@ import { btn, inline } from './ui.ts';
 export type ReportUser = {
 	id: string;
 	tz: string;
-	goalUsd: number;
 	weeklyReport: boolean;
 	ledger: Ledger;
 };
@@ -225,7 +224,6 @@ export async function sendDueReports(
 		const user: ReportUser = {
 			id: r.userId,
 			tz: r.tz,
-			goalUsd: r.goalUsd,
 			weeklyReport: r.weeklyReport,
 			ledger: ledgerOf(r.country)
 		};

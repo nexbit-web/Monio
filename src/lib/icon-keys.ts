@@ -1,87 +1,74 @@
 /**
  * Иконки категорий и счетов. В базе хранится ключ («groceries»), а рисует его
- * fin-icon.svelte — SVG в одном стиле с иконками сайдбара. Записи со старыми
+ * line-icon.svelte — линией, в одном стиле с иконками сайдбара. Записи со старыми
  * эмодзи тоже понимаем: iconKey() переводит их в ключ. В Telegram SVG не
  * показать — там ключ превращается обратно в эмодзи (iconEmoji).
  *
  * Модуль без Svelte-импортов: его читает и бот, который запускается в Node.
  */
 
-/** Оттенок плитки под иконкой — как цветные иконки списков в ClickUp. */
-export type IconTone =
-	| 'green'
-	| 'teal'
-	| 'sky'
-	| 'blue'
-	| 'violet'
-	| 'purple'
-	| 'pink'
-	| 'coral'
-	| 'red'
-	| 'orange'
-	| 'amber'
-	| 'gray';
-
-type IconMeta = { label: string; emoji: string; tone: IconTone };
+type IconMeta = { label: string; emoji: string };
 
 export const ICON_META = {
-	groceries: { label: 'Продукты', emoji: '🍏', tone: 'green' },
-	cafe: { label: 'Кафе', emoji: '🍔', tone: 'orange' },
-	coffee: { label: 'Кофе', emoji: '☕', tone: 'coral' },
-	drinks: { label: 'Напитки', emoji: '🍺', tone: 'amber' },
-	transport: { label: 'Транспорт', emoji: '🚌', tone: 'blue' },
-	taxi: { label: 'Такси', emoji: '🚕', tone: 'amber' },
-	car: { label: 'Авто', emoji: '🚗', tone: 'sky' },
-	fuel: { label: 'Топливо', emoji: '⛽', tone: 'red' },
-	travel: { label: 'Путешествия', emoji: '🏝️', tone: 'sky' },
-	home: { label: 'Жильё', emoji: '🏠', tone: 'violet' },
-	utilities: { label: 'Коммуналка', emoji: '💡', tone: 'amber' },
-	mobile: { label: 'Связь', emoji: '📱', tone: 'teal' },
-	internet: { label: 'Интернет', emoji: '🌐', tone: 'sky' },
-	subscriptions: { label: 'Подписки', emoji: '🔁', tone: 'purple' },
-	health: { label: 'Здоровье', emoji: '💊', tone: 'red' },
-	sport: { label: 'Спорт', emoji: '💪', tone: 'green' },
-	beauty: { label: 'Красота', emoji: '💅', tone: 'pink' },
-	clothes: { label: 'Одежда', emoji: '👕', tone: 'violet' },
-	fun: { label: 'Развлечения', emoji: '🍿', tone: 'purple' },
-	games: { label: 'Игры', emoji: '👾', tone: 'violet' },
-	gifts: { label: 'Подарки', emoji: '🎁', tone: 'pink' },
-	family: { label: 'Семья', emoji: '👨‍👩‍👧', tone: 'coral' },
-	charity: { label: 'Благотворительность', emoji: '💛', tone: 'amber' },
-	education: { label: 'Учёба', emoji: '📚', tone: 'blue' },
-	kids: { label: 'Дети', emoji: '👶', tone: 'coral' },
-	pets: { label: 'Питомцы', emoji: '🐶', tone: 'orange' },
-	tech: { label: 'Техника', emoji: '💻', tone: 'blue' },
-	household: { label: 'Дом и быт', emoji: '🧺', tone: 'teal' },
-	smoking: { label: 'Сигареты', emoji: '🚬', tone: 'gray' },
-	bank: { label: 'Банк', emoji: '🏦', tone: 'blue' },
-	salary: { label: 'Зарплата', emoji: '💼', tone: 'green' },
-	freelance: { label: 'Фриланс', emoji: '🧑‍💻', tone: 'sky' },
-	sidejob: { label: 'Подработка', emoji: '🧰', tone: 'orange' },
-	party: { label: 'Праздник', emoji: '🎉', tone: 'pink' },
-	cashback: { label: 'Кешбэк', emoji: '💸', tone: 'teal' },
-	growth: { label: 'Рост', emoji: '📈', tone: 'green' },
-	refund: { label: 'Возврат', emoji: '↩️', tone: 'sky' },
-	sale: { label: 'Продажа', emoji: '🏷', tone: 'amber' },
-	other: { label: 'Другое', emoji: '📦', tone: 'gray' },
-	card: { label: 'Карта', emoji: '💳', tone: 'blue' },
-	cash: { label: 'Наличные', emoji: '💵', tone: 'green' },
-	savings: { label: 'Копилка', emoji: '🐷', tone: 'pink' },
-	moneybag: { label: 'Сбережения', emoji: '💰', tone: 'amber' },
-	coins: { label: 'Монеты', emoji: '🪙', tone: 'amber' },
-	wallet: { label: 'Кошелёк', emoji: '👛', tone: 'violet' },
-	euro: { label: 'Евро', emoji: '💶', tone: 'teal' },
-	dollar: { label: 'Доллар', emoji: '💲', tone: 'green' }
+	groceries: { label: 'Продукты', emoji: '🍏' },
+	cafe: { label: 'Кафе', emoji: '🍔' },
+	coffee: { label: 'Кофе', emoji: '☕' },
+	drinks: { label: 'Напитки', emoji: '🍺' },
+	transport: { label: 'Транспорт', emoji: '🚌' },
+	taxi: { label: 'Такси', emoji: '🚕' },
+	car: { label: 'Авто', emoji: '🚗' },
+	fuel: { label: 'Топливо', emoji: '⛽' },
+	travel: { label: 'Путешествия', emoji: '🏝️' },
+	home: { label: 'Жильё', emoji: '🏠' },
+	utilities: { label: 'Коммуналка', emoji: '💡' },
+	mobile: { label: 'Связь', emoji: '📱' },
+	internet: { label: 'Интернет', emoji: '🌐' },
+	subscriptions: { label: 'Подписки', emoji: '🔁' },
+	health: { label: 'Здоровье', emoji: '💊' },
+	sport: { label: 'Спорт', emoji: '💪' },
+	beauty: { label: 'Красота', emoji: '💅' },
+	clothes: { label: 'Одежда', emoji: '👕' },
+	fun: { label: 'Развлечения', emoji: '🍿' },
+	games: { label: 'Игры', emoji: '👾' },
+	gifts: { label: 'Подарки', emoji: '🎁' },
+	family: { label: 'Семья', emoji: '👨‍👩‍👧' },
+	charity: { label: 'Благотворительность', emoji: '💛' },
+	education: { label: 'Учёба', emoji: '📚' },
+	kids: { label: 'Дети', emoji: '👶' },
+	pets: { label: 'Питомцы', emoji: '🐶' },
+	tech: { label: 'Техника', emoji: '💻' },
+	household: { label: 'Дом и быт', emoji: '🧺' },
+	smoking: { label: 'Сигареты', emoji: '🚬' },
+	bank: { label: 'Банк', emoji: '🏦' },
+	salary: { label: 'Зарплата', emoji: '💼' },
+	freelance: { label: 'Фриланс', emoji: '🧑‍💻' },
+	sidejob: { label: 'Подработка', emoji: '🧰' },
+	party: { label: 'Праздник', emoji: '🎉' },
+	cashback: { label: 'Кешбэк', emoji: '💸' },
+	growth: { label: 'Рост', emoji: '📈' },
+	refund: { label: 'Возврат', emoji: '↩️' },
+	sale: { label: 'Продажа', emoji: '🏷' },
+	other: { label: 'Другое', emoji: '📦' },
+	card: { label: 'Карта', emoji: '💳' },
+	cash: { label: 'Наличные', emoji: '💵' },
+	savings: { label: 'Копилка', emoji: '🐷' },
+	moneybag: { label: 'Сбережения', emoji: '💰' },
+	coins: { label: 'Монеты', emoji: '🪙' },
+	wallet: { label: 'Кошелёк', emoji: '👛' },
+	euro: { label: 'Евро', emoji: '💶' },
+	dollar: { label: 'Доллар', emoji: '💲' }
 } as const satisfies Record<string, IconMeta>;
 
 export type IconKey = keyof typeof ICON_META;
 
-/** Выбор иконки категории — в этом порядке. */
+/**
+ * Выбор иконки категории — в этом порядке. Без вредных привычек: «Напитки»
+ * и «Сигареты» остались в ICON_META только ради старых категорий с ними.
+ */
 export const CATEGORY_ICONS: IconKey[] = [
 	'groceries',
 	'cafe',
 	'coffee',
-	'drinks',
 	'transport',
 	'taxi',
 	'car',
@@ -106,7 +93,6 @@ export const CATEGORY_ICONS: IconKey[] = [
 	'pets',
 	'tech',
 	'household',
-	'smoking',
 	'bank',
 	'salary',
 	'freelance',
