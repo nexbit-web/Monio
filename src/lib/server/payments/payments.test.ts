@@ -109,7 +109,27 @@ describe('категория по магазину', () => {
 		['EPICENTR K', 'Дом и быт'],
 		['EVA 512', 'Красота и уход'],
 		['ZARA UKRAINE', 'Одежда и обувь'],
-		['MASTERZOO', 'Питомцы']
+		['MASTERZOO', 'Питомцы'],
+		// Германия
+		['REWE', 'Продукты'],
+		['Lidl', 'Продукты'],
+		['LIDL DIENSTLEISTUNG', 'Продукты'],
+		['ALDI SUED', 'Продукты'],
+		['EDEKA Center', 'Продукты'],
+		['Kaufland', 'Продукты'],
+		['Baeckerei Mueller', 'Кафе и рестораны'],
+		['Bäckerei Schmidt', 'Кафе и рестораны'],
+		['DB Fernverkehr AG', 'Транспорт'],
+		['BVG', 'Транспорт'],
+		['ARAL Tankstelle', 'Авто'],
+		['Apotheke am Markt', 'Здоровье'],
+		['ROSSMANN', 'Красота и уход'],
+		['dm-drogerie markt', 'Красота и уход'],
+		['Müller', 'Красота и уход'],
+		['PRIMARK', 'Одежда и обувь'],
+		['Saturn', 'Техника'],
+		['TEDi', 'Дом и быт'],
+		['Fressnapf', 'Питомцы']
 	])('«%s» → %s', (merchant, category) => {
 		expect(name(merchant)).toBe(category);
 	});

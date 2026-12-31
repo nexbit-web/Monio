@@ -12,7 +12,7 @@
 	import toast from '$lib/toast.svelte';
 	import Copy from '@lucide/svelte/icons/copy';
 	import KeyRound from '@lucide/svelte/icons/key-round';
-	import SmartphoneNfc from '@lucide/svelte/icons/smartphone-nfc';
+	import ApplePayLogo from '$lib/components/apple-pay-logo.svelte';
 	import { block, hint, label, title } from './shared';
 
 	let { data }: { data: SettingsData } = $props();
@@ -37,7 +37,7 @@
 
 <section class={block}>
 	<div>
-		<h3 class="{title} flex items-center gap-2"><SmartphoneNfc size={18} /> Оплаты iPhone</h3>
+		<h3 class="{title} flex items-center gap-2"><ApplePayLogo size={18} /> Оплаты iPhone</h3>
 		<p class={hint}>
 			Заплатил телефоном — расход уже записан. Команда на iPhone присылает сумму и магазин, FinTrack
 			подбирает категорию, а бот присылает карточку, где её можно поправить.

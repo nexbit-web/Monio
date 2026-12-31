@@ -40,7 +40,12 @@
 		"lewiatan",
 		"globus",
 		"=maxima",
-		"=rimi"
+		"=rimi",
+		"=norma",
+		"tegut",
+		"nahkauf",
+		"alnatura",
+		"=denns"
 	],
 	"cafe": [
 		"mcdonald",
@@ -65,7 +70,22 @@
 		"restoran",
 		"restaurant",
 		"=bar",
-		"=pub"
+		"=pub",
+		"bäcker",
+		"baecker",
+		"backerei",
+		"backwerk",
+		"=backhaus",
+		"=ditsch",
+		"nordsee",
+		"vapiano",
+		"=subway",
+		"=imbiss",
+		"=döner",
+		"doener",
+		"=kebab",
+		"=kebap",
+		"lieferando"
 	],
 	"transport": [
 		"uber",
@@ -76,7 +96,18 @@
 		"metropoliten",
 		"kyivpastrans",
 		"ukrzaliz",
-		"flixbus"
+		"flixbus",
+		"=db",
+		"=bahn",
+		"=bvg",
+		"=mvg",
+		"=hvv",
+		"=rmv",
+		"=vbb",
+		"=vrr",
+		"=kvb",
+		"=vgn",
+		"flixtrain"
 	],
 	"car": [
 		"okko",
@@ -93,7 +124,16 @@
 		"=azs",
 		"parking",
 		"parkovka",
-		"carwash"
+		"carwash",
+		"aral",
+		"=esso",
+		"=jet",
+		"totalenergies",
+		"=agip",
+		"=avia",
+		"tankstelle",
+		"parkhaus",
+		"=apcoa"
 	],
 	"health": [
 		"apteka",
@@ -106,7 +146,8 @@
 		"synevo",
 		"=dila",
 		"medikom",
-		"dobrobut"
+		"dobrobut",
+		"apotheke"
 	],
 	"beauty": [
 		"=eva",
@@ -117,7 +158,11 @@
 		"douglas",
 		"makeup",
 		"barber",
-		"=nails"
+		"=nails",
+		"müller",
+		"mueller",
+		"=budni",
+		"friseur"
 	],
 	"clothes": [
 		"=zara",
@@ -135,7 +180,13 @@
 		"uniqlo",
 		"=nike",
 		"adidas",
-		"=puma"
+		"=puma",
+		"primark",
+		"deichmann",
+		"=c&a",
+		"=kik",
+		"=snipes",
+		"zalando"
 	],
 	"tech": [
 		"rozetka",
@@ -147,10 +198,30 @@
 		"eldorado",
 		"=istore",
 		"=yabko",
-		"mediamarkt"
+		"mediamarkt",
+		"saturn",
+		"cyberport",
+		"=gravis",
+		"=conrad"
 	],
-	"household": ["epicentr", "=jysk", "=ikea", "aurora", "pepco", "leroy", "=obi", "=action"],
-	"pets": ["masterzoo", "zoomagaz", "=zoo", "kormotech"],
-	"sport": ["decathlon", "sportlife", "fitness", "=gym"],
-	"fun": ["multiplex", "=kino", "cinema", "=imax", "planeta"]
+	"household": [
+		"epicentr",
+		"=jysk",
+		"=ikea",
+		"aurora",
+		"pepco",
+		"leroy",
+		"=obi",
+		"=action",
+		"tedi",
+		"woolworth",
+		"hornbach",
+		"=bauhaus",
+		"=toom",
+		"=dehner",
+		"=poco"
+	],
+	"pets": ["masterzoo", "zoomagaz", "=zoo", "kormotech", "fressnapf", "=zooplus"],
+	"sport": ["decathlon", "sportlife", "fitness", "=gym", "=mcfit", "=fitx"],
+	"fun": ["multiplex", "=kino", "cinema", "=imax", "planeta", "cinemaxx", "cineplex", "=uci"]
 }

@@ -133,9 +133,6 @@ export type CardMode = 'view' | 'categories' | 'edit' | 'amount' | 'note';
 
 const kindCode = (kind: Kind) => (kind === 'EXPENSE' ? 'E' : 'I');
 
-/** Категории «всё подряд»: выбор такой не учит бота новому слову. */
-const CATCH_ALL = new Set(['Другое', 'Інше']);
-
 /**
  * Кнопки карточки операции в режиме mode. Общие для бота и для оплат Apple Pay
  * (payments/record.ts): нажатия обрабатывает бот, где бы карточка ни появилась.
@@ -778,7 +775,8 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		}
 
 		// Запоминаем слово, только если его не узнаёт ни одна категория — иначе это просто исправление.
-		const word = CATCH_ALL.has(category.name) ? null : learnableWord(tx.note, categories);
+		// «Другое» тоже учит: выбрал его для «туалет» — в следующий раз бот не спросит.
+		const word = learnableWord(tx.note, categories);
 		const updated = await store.updateTx(
 			userId,
 			tx.id,

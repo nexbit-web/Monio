@@ -416,12 +416,16 @@ describe('кнопки под записью', () => {
 		expect(t.lastTx().categoryId).toBe(cafe.id);
 	});
 
-	it('в «Другое» слово не запоминаем', async () => {
-		const tx = await recorded('250 чебуреки');
+	it('«Другое» тоже запоминаем — второй раз не спрашивает', async () => {
+		const tx = await recorded('15 туалет');
 		const other = t.cat('Другое', 'EXPENSE');
 		await t.tap(`sc:${tx.id}:${other.id}`);
 		expect(tx.categoryId).toBe(other.id);
-		expect(other.keywords).toEqual([]);
+		expect(other.keywords).toEqual(['туалет']);
+		expect(t.tg.lastAnswer().text).toBe("Запам'ятав: «туалет» → Другое");
+
+		await t.send('15 туалет');
+		expect(t.lastTx().categoryId).toBe(other.id);
 	});
 
 	it('исправление узнанной категории слово не запоминает', async () => {
