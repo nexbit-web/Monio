@@ -31,6 +31,44 @@ export type Payment = {
 	date?: Date;
 };
 
+/** Номер оплаты, как его задумывает инструкция: yyyyMMddHHmmssSSS или латиница с . _ : - */
+const PLAIN_ID = /^[\w.:-]{1,100}$/;
+
+/**
+ * Ключ, по которому та же оплата второй раз не записывается. Номер не по
+ * образцу (в «Форматувати дату» остался формат телефона: «31.12.26, 10:47») —
+ * не отказ: такой номер бывает одинаковым у двух оплат за минуту, поэтому
+ * склеиваем его с суммой и магазином. null — номера нет совсем.
+ */
+export function paymentKey(id: string, amount: string | number, merchant = ''): string | null {
+	const clean = id
+		.replace(/\s+/g, ' ')
+		.replace(/\p{Cc}/gu, '')
+		.trim();
+	if (!clean) return null;
+	if (PLAIN_ID.test(clean)) return clean;
+	return [clean, String(amount).trim(), merchant.trim()].join('|');
+}
+
+/** Дальше в прошлое оплата из очереди не уходит; в будущее — только сбитые часы. */
+const MAX_AGE_MS = 400 * 86_400_000;
+const MAX_AHEAD_MS = 86_400_000;
+
+/**
+ * Время оплаты из команды — только ISO 8601 («2026-12-31T10:47:12+01:00»):
+ * дату в формате телефона JavaScript читает неверно («01.12.26» — 12 января).
+ * Другой формат, сбитые часы, слишком старая дата — не отказ: undefined, и
+ * оплата записывается временем прихода (команда шлёт её сразу после оплаты).
+ */
+export function paymentDate(raw: string | undefined, now: Date): Date | undefined {
+	const text = raw?.trim() ?? '';
+	if (!/^\d{4}-\d{2}-\d{2}(T|$)/.test(text)) return undefined;
+	const date = new Date(text);
+	const age = now.getTime() - date.getTime();
+	if (Number.isNaN(age) || age > MAX_AGE_MS || age < -MAX_AHEAD_MS) return undefined;
+	return date;
+}
+
 /** Чей токен: часовой пояс и страна — для записи, Telegram — для карточки. */
 export type Payer = { id: string; tz: string; country: string; telegramIds: bigint[] };
 

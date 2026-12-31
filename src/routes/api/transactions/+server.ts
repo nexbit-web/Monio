@@ -5,7 +5,7 @@ import { env } from '$env/dynamic/private';
 import { db } from '$lib/server/db';
 import { prismaStore } from '$lib/server/bot/store';
 import { createLimiter } from '$lib/server/rate-limit';
-import { recordPayment } from '$lib/server/payments/record';
+import { paymentDate, paymentKey, recordPayment } from '$lib/server/payments/record';
 import { bearerToken, hashToken } from '$lib/server/payments/token';
 import type { RequestHandler } from './$types';
 
@@ -22,6 +22,10 @@ import type { RequestHandler } from './$types';
  * было: та же операция второй раз не записывается). Только тогда команда
  * удаляет файл операции. Ошибки — { "error": "…" } без поля ok, файл остаётся
  * и уйдёт со следующей отправкой.
+ *
+ * Отказываем, только когда записать нечего: неверный токен, нет суммы или
+ * номера. Дата не в ISO 8601 или номер не по образцу — не повод потерять
+ * оплату (см. paymentDate, paymentKey): команду на iPhone собирают руками.
  */
 
 /** Одна оплата — это несколько строк; больше — точно не она. */
@@ -32,21 +36,26 @@ const badTokens = createLimiter({ max: 10, windowMs: 15 * 60_000 });
 /** С верным токеном: очередь из сотни оплат уйдёт за пару минут. */
 const perUser = createLimiter({ max: 60, windowMs: 60_000 });
 
-/** Дальше в прошлое оплата из очереди не уходит; в будущее — только сбитые часы. */
-const MAX_AGE_MS = 400 * 86_400_000;
-const MAX_AHEAD_MS = 86_400_000;
+/**
+ * Необязательное поле: строка или число; null или что-то другое — поля нет,
+ * длинное — обрезаем. Не отказ: магазин или карта — не повод потерять оплату.
+ */
+const optionalText = (max: number) =>
+	z
+		.unknown()
+		.transform((v) =>
+			typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, max) : undefined
+		)
+		.optional();
 
 const paymentSchema = z.object({
-	id: z
-		.string()
-		.trim()
-		.min(1, 'Нет id операции')
-		.max(100)
-		.regex(/^[\w.:-]+$/, 'id: только латиница, цифры и . _ : -'),
-	amount: z.union([z.string().trim().min(1, 'Нет суммы').max(60), z.number()]),
-	merchant: z.string().max(200).optional(),
-	card: z.string().max(100).optional(),
-	date: z.string().max(40).optional()
+	id: z.union([z.string().max(200), z.number()], { error: 'Нет id операции' }).transform(String),
+	amount: z.union([z.string().trim().min(1, 'Нет суммы').max(60), z.number()], {
+		error: 'Нет суммы'
+	}),
+	merchant: optionalText(200),
+	card: optionalText(100),
+	date: optionalText(80)
 });
 
 const NO_STORE = { 'cache-control': 'no-store' };
@@ -100,14 +109,8 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 	const parsed = paymentSchema.safeParse(raw);
 	if (!parsed.success) return problem(422, parsed.error.issues[0]?.message ?? 'Проверь поля');
 	const p = parsed.data;
-
-	let date: Date | undefined;
-	if (p.date) {
-		date = new Date(p.date);
-		const age = Date.now() - date.getTime();
-		if (Number.isNaN(age) || age > MAX_AGE_MS || age < -MAX_AHEAD_MS)
-			return problem(422, `Не понял дату «${p.date}» — нужна ISO 8601`);
-	}
+	const key = paymentKey(p.id, p.amount, p.merchant);
+	if (!key) return problem(422, 'Нет id операции');
 
 	const result = await recordPayment(
 		prismaStore(db),
@@ -118,7 +121,13 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 			country: user.country,
 			telegramIds: user.telegramLinks.map((l) => l.telegramId)
 		},
-		{ id: p.id, amount: p.amount, merchant: p.merchant, card: p.card, date }
+		{
+			id: key,
+			amount: p.amount,
+			merchant: p.merchant,
+			card: p.card,
+			date: paymentDate(p.date, new Date())
+		}
 	);
 	if (!result.ok) return problem(result.status, result.message);
 	return json({ ok: true, id: result.tx.id, duplicate: result.duplicate }, { headers: NO_STORE });

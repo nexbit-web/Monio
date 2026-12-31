@@ -8,7 +8,7 @@ import { DEFAULT_EXPENSE_CATEGORIES } from '../finance/defaults.ts';
 import { TG_ID, buttons, callbacks, setup } from '../bot/testing/harness.ts';
 import { parsePayAmount, paymentLedger } from './amount.ts';
 import { matchMerchant, merchantNote, translit } from './merchant.ts';
-import { recordPayment, type Payer, type Payment } from './record.ts';
+import { paymentDate, paymentKey, recordPayment, type Payer, type Payment } from './record.ts';
 import { bearerToken, hashToken, newToken } from './token.ts';
 
 const UA = { country: 'UA', currency: 'UAH' };
@@ -154,6 +154,63 @@ describe('категория по магазину', () => {
 			c.name === 'Развлечения' ? { ...c, keywords: [...c.keywords, 'xyz'] } : c
 		);
 		expect(name('XYZ LLC', own)).toBe('Развлечения');
+	});
+});
+
+describe('время оплаты из команды', () => {
+	const now = new Date('2026-12-31T10:50:00Z');
+
+	it.each([
+		['2026-12-31T10:47:12+01:00', '2026-12-31T09:47:12.000Z'],
+		['2026-12-31T09:47:12Z', '2026-12-31T09:47:12.000Z'],
+		[' 2026-12-31T10:47:12.345+01:00 ', '2026-12-31T09:47:12.345Z'],
+		['2026-12-31', '2026-12-31T00:00:00.000Z']
+	])('ISO 8601 «%s» — как есть', (raw, iso) => {
+		expect(paymentDate(raw, now)?.toISOString()).toBe(iso);
+	});
+
+	it.each([
+		// формат телефона: «01.12.26» JavaScript прочёл бы как 12 января
+		'01.12.26, 10:47',
+		'31.12.26, 10:47',
+		'31 груд. 2026 р. о 10:47',
+		'Dec 31, 2026 at 10:47 AM',
+		'2026-13-45T99:99',
+		'',
+		'   ',
+		undefined,
+		// сбитые часы и слишком старая очередь
+		'2027-01-02T10:00:00Z',
+		'2025-01-01T10:00:00Z'
+	])('«%s» — не отказ, а время прихода', (raw) => {
+		expect(paymentDate(raw, now)).toBeUndefined();
+	});
+});
+
+describe('номер оплаты', () => {
+	it.each(['20261231104712345', 'test-1', 'op_1.2:3'])('«%s» по образцу — как есть', (id) => {
+		expect(paymentKey(id, '3,76 €', 'REWE')).toBe(id);
+	});
+
+	it('пробелы по краям не мешают', () => {
+		expect(paymentKey('  20261231104712345\n', '1')).toBe('20261231104712345');
+	});
+
+	it('не по образцу — склеиваем с суммой и магазином: две оплаты за минуту не сольются', () => {
+		const a = paymentKey('31.12.26, 10:47', '3,76 €', 'REWE');
+		const b = paymentKey('31.12.26, 10:47', '1,20 €', 'Bäckerei');
+		expect(a).toBe('31.12.26, 10:47|3,76 €|REWE');
+		expect(b).not.toBe(a);
+		// тот же файл второй раз — тот же ключ: повтор не запишется
+		expect(paymentKey('31.12.26, 10:47', '3,76 €', 'REWE')).toBe(a);
+	});
+
+	it('переносы и управляющие символы — в пробел или прочь', () => {
+		expect(paymentKey('31 груд.\n2026\u0000', 5)).toBe('31 груд. 2026|5|');
+	});
+
+	it.each(['', '   ', '\u0000\n'])('пустой «%s» — null', (id) => {
+		expect(paymentKey(id, '1')).toBeNull();
 	});
 });
 
