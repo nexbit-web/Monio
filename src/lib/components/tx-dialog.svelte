@@ -34,7 +34,8 @@
 	const TYPES: { value: TxType; label: string }[] = [
 		{ value: 'EXPENSE', label: 'Расход' },
 		{ value: 'INCOME', label: 'Доход' },
-		{ value: 'TRANSFER', label: 'Перевод' }
+		{ value: 'TRANSFER', label: 'Перевод' },
+		{ value: 'DEPOSIT', label: 'Внесение' }
 	];
 
 	const visibleCategories = $derived(categories.filter((c) => c.kind === dialog.type));
@@ -99,7 +100,7 @@
 			<input type="hidden" name="type" value={dialog.type} />
 
 			<div
-				class="grid h-8 grid-cols-3 rounded-[8px] bg-foreground/6 p-0.5"
+				class="grid h-8 grid-cols-4 rounded-[8px] bg-foreground/6 p-0.5"
 				role="radiogroup"
 				aria-label="Тип"
 			>
@@ -136,7 +137,11 @@
 				/>
 			</div>
 
-			{#if dialog.type !== 'TRANSFER'}
+			{#if dialog.type === 'DEPOSIT'}
+				<p class="-mt-1 text-xs text-muted-foreground">
+					Деньги, которые просто есть: остаток счёта вырастет, но в доходы и отчёты это не попадёт.
+				</p>
+			{:else if dialog.type !== 'TRANSFER'}
 				<fieldset class="grid gap-2">
 					<legend class="mb-2 text-sm font-medium">Категория</legend>
 					{#if dialog.categoryId && !visibleCategories.some((c) => c.id === dialog.categoryId)}

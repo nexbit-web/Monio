@@ -6,6 +6,7 @@
 	import TelegramLogo from './telegram-logo.svelte';
 	import ApplePayLogo from './apple-pay-logo.svelte';
 	import { useMoney } from '$lib/money-context';
+	import { signOf } from '$lib/tx-dialog.svelte';
 
 	type Ref = { id: string; name: string; icon: string } | null;
 
@@ -16,7 +17,7 @@
 		onclick
 	}: {
 		tx: {
-			type: 'EXPENSE' | 'INCOME' | 'TRANSFER';
+			type: 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'DEPOSIT';
 			amount: number;
 			occurredAt: Date;
 			note: string | null;
@@ -32,8 +33,14 @@
 	const money = useMoney();
 
 	const title = $derived(
-		tx.type === 'TRANSFER' ? 'Перевод' : (tx.category?.name ?? 'Без категории')
+		tx.type === 'TRANSFER'
+			? 'Перевод'
+			: tx.type === 'DEPOSIT'
+				? 'Внесение'
+				: (tx.category?.name ?? 'Без категории')
 	);
+	/** Расход или доход без категории — подписываем курсивом. */
+	const unsorted = $derived(!tx.category && (tx.type === 'EXPENSE' || tx.type === 'INCOME'));
 	const accountLine = $derived(
 		tx.type === 'TRANSFER'
 			? `${tx.account?.name ?? '?'} → ${tx.toAccount?.name ?? '?'}`
@@ -46,15 +53,14 @@
 	class="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
 	{onclick}
 >
-	<FinIcon icon={tx.category?.icon} transfer={tx.type === 'TRANSFER'} size={28} />
+	<FinIcon
+		icon={tx.type === 'DEPOSIT' ? 'moneybag' : tx.category?.icon}
+		transfer={tx.type === 'TRANSFER'}
+		size={28}
+	/>
 	<span class="min-w-0 flex-1">
 		<span class="flex items-center gap-1.5">
-			<span
-				class={cn(
-					'truncate text-sm font-medium',
-					!tx.category && tx.type !== 'TRANSFER' && 'text-muted-foreground italic'
-				)}
-			>
+			<span class={cn('truncate text-sm font-medium', unsorted && 'text-muted-foreground italic')}>
 				{title}
 			</span>
 			{#if tx.source === 'TELEGRAM'}
@@ -73,10 +79,10 @@
 			class={cn(
 				'block text-sm font-semibold tabular',
 				tx.type === 'INCOME' && 'text-signal-green',
-				tx.type === 'TRANSFER' && 'text-muted-foreground'
+				(tx.type === 'TRANSFER' || tx.type === 'DEPOSIT') && 'text-muted-foreground'
 			)}
 		>
-			{tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '−' : ''}{money(tx.amount)}
+			{signOf(tx.type)}{money(tx.amount)}
 		</span>
 		{#if showTime}
 			<span class="block text-[11px] text-muted-foreground tabular"

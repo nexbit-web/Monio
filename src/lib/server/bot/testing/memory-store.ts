@@ -412,7 +412,7 @@ export function memoryStore() {
 				if (a.userId === userId) out.set(a.id, ofLedger(a, ledger) ? a.openingBalance : 0);
 			for (const t of txs) {
 				if (t.userId !== userId || !ofLedger(t, ledger)) continue;
-				const delta = t.type === 'INCOME' ? t.amount : -t.amount;
+				const delta = t.type === 'INCOME' || t.type === 'DEPOSIT' ? t.amount : -t.amount;
 				out.set(t.accountId, (out.get(t.accountId) ?? 0) + delta);
 				if (t.type === 'TRANSFER' && t.toAccountId)
 					out.set(t.toAccountId, (out.get(t.toAccountId) ?? 0) + t.amount);
@@ -426,7 +426,7 @@ export function memoryStore() {
 				if (
 					t.userId !== userId ||
 					!ofLedger(t, ledger) ||
-					t.type === 'TRANSFER' ||
+					(t.type !== 'INCOME' && t.type !== 'EXPENSE') ||
 					!inRange(t.occurredAt, range)
 				)
 					continue;
@@ -463,7 +463,10 @@ export function memoryStore() {
 
 		firstTxAt: track('firstTxAt', (userId: string, ledger: Ledger) => {
 			const mine = txs.filter(
-				(t) => t.userId === userId && ofLedger(t, ledger) && t.type !== 'TRANSFER'
+				(t) =>
+					t.userId === userId &&
+					ofLedger(t, ledger) &&
+					(t.type === 'INCOME' || t.type === 'EXPENSE')
 			);
 			if (!mine.length) return null;
 			return new Date(Math.min(...mine.map((t) => t.occurredAt.getTime())));

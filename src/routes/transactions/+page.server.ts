@@ -64,12 +64,18 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		count,
 		page,
 		pages: Math.max(1, Math.ceil(count / PAGE_SIZE)),
-		totals: { income: sum('INCOME'), expense: sum('EXPENSE'), transfer: sum('TRANSFER') },
+		totals: {
+			income: sum('INCOME'),
+			expense: sum('EXPENSE'),
+			transfer: sum('TRANSFER'),
+			deposit: sum('DEPOSIT')
+		},
 		counts: {
-			all: countOf('INCOME') + countOf('EXPENSE') + countOf('TRANSFER'),
+			all: countOf('INCOME') + countOf('EXPENSE') + countOf('TRANSFER') + countOf('DEPOSIT'),
 			income: countOf('INCOME'),
 			expense: countOf('EXPENSE'),
-			transfer: countOf('TRANSFER')
+			transfer: countOf('TRANSFER'),
+			deposit: countOf('DEPOSIT')
 		},
 		allCategories,
 		allAccounts

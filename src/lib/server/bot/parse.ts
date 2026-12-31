@@ -148,6 +148,37 @@ export function extractSaving(note: string): { note: string } | null {
 	return { note: words.filter((_, j) => !drop.has(j)).join(' ') };
 }
 
+// ── Внести: «внести 5000», «вніс 2000 готівка» ─────────────────────────
+
+/**
+ * Только целые слова — после normalize(): «вніс» → «внис». Не начало слова:
+ * «внесок за квартиру» — это трата, а «поповнив телефон» — оплата связи.
+ */
+const DEPOSIT_WORDS = new Set([
+	'внести',
+	'внеси',
+	'внис',
+	'внесу',
+	'внесла',
+	'внесли',
+	'внесено',
+	'внесення',
+	'внес',
+	'внесение'
+]);
+
+/**
+ * «внести 5000», «вніс 2000 готівка», «5000 внесла» — деньги, которые просто
+ * есть: остаток растёт, но это не доход. null — слова «внести» нет. Само
+ * слово из комментария убираем.
+ */
+export function extractDeposit(note: string): { note: string } | null {
+	const words = note.split(/\s+/).filter(Boolean);
+	const i = words.findIndex((w) => DEPOSIT_WORDS.has(bareWord(w)));
+	if (i < 0) return null;
+	return { note: words.filter((_, j) => j !== i).join(' ') };
+}
+
 // ── Счёт словом: «250 кофе нал» ─────────────────────────────────────────
 
 type AccountLike = { name: string; type: string };
@@ -160,7 +191,18 @@ type AccountLike = { name: string; type: string };
 const TYPE_WORDS: Record<string, { exact: string[]; prefix: string[] }> = {
 	CASH: { exact: ['нал', 'налом', 'кеш', 'кэш', 'кешем', 'cash'], prefix: ['налич', 'готивк'] },
 	CARD: {
-		exact: ['карта', 'картой', 'карте', 'карту', 'картка', 'карткой', 'карткою', 'картою', 'card'],
+		exact: [
+			'карта',
+			'картой',
+			'карте',
+			'карту',
+			'картка',
+			'картку',
+			'карткой',
+			'карткою',
+			'картою',
+			'card'
+		],
 		prefix: ['безнал']
 	}
 };

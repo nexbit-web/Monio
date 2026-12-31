@@ -5,9 +5,10 @@
  *
  * Клавиатура внизу (открывается значком с четырьмя точками, сворачивается стрелкой «⌄») — главный пульт.
  * У неё два экрана с переходами между ними:
- *   главный  — самое частое: витрата, дохід, відкласти, сьогодні, тиждень, місяць, поради,
- *              рахунки, «Команди»;
- *   команды  — все команды бота кнопками и «‹ Назад».
+ *   главный      — только самое частое: «− Витрата» и «+ Дохід», под ними одна широкая
+ *                  кнопка «≡ Налаштування»;
+ *   налаштування — всё остальное кнопками (внести, відкласти, звіти, рахунки, історія…)
+ *                  и «‹ Назад».
  *
  * Значки. В Telegram эмодзи рисуются одинаково на светлой и тёмной теме,
  * поэтому серые и чёрные (➕ ➖ 🗑 ⚙️ 🎮 …) на тёмной почти не видны. Правило:
@@ -27,6 +28,7 @@ export type ButtonStyle = 'danger' | 'success' | 'primary';
 export type ActionId =
 	| 'expense'
 	| 'income'
+	| 'deposit'
 	| 'save'
 	| 'today'
 	| 'week'
@@ -39,6 +41,7 @@ export type ActionId =
 	| 'country'
 	| 'help'
 	| 'commands'
+	| 'settings'
 	| 'main';
 
 type Action = {
@@ -72,6 +75,12 @@ export const ACTIONS: Record<ActionId, Action> = {
 		description: 'Записати дохід — обрати категорію',
 		aliases: ['доходи', 'доход', 'доходы'],
 		old: ['➕ Доход', '+ Доход']
+	},
+	deposit: {
+		label: '💰 Внести',
+		command: 'deposit',
+		description: 'Внести гроші, які в тебе є: внести 5000 — росте залишок, але це не дохід',
+		aliases: ['внесення', 'внесение', 'поповнити', 'пополнить']
 	},
 	save: {
 		label: '🐷 Відкласти',
@@ -169,15 +178,22 @@ export const ACTIONS: Record<ActionId, Action> = {
 	commands: {
 		label: '📋 Команди',
 		command: 'commands',
-		description: 'Усі команди кнопками',
+		description: 'Список усіх команд',
 		aliases: ['усі команди', 'всі команди', 'ще', 'команды', 'все команды', 'ещё'],
 		old: ['📋 Команды']
+	},
+	settings: {
+		label: '≡ Налаштування',
+		style: 'primary',
+		command: 'settings',
+		description: 'Усі розділи кнопками: внести, звіти, рахунки, історія',
+		aliases: ['налаштування', 'настройки', 'налаштунки', 'settings']
 	},
 	main: {
 		label: '‹ Назад',
 		style: 'primary',
 		command: 'menu',
-		description: 'Повернути кнопки внизу чату',
+		description: 'Повернути головні кнопки',
 		aliases: ['меню', 'головне меню', 'главное меню']
 	}
 };
@@ -186,6 +202,7 @@ export const ACTIONS: Record<ActionId, Action> = {
 export const COMMAND_ORDER: ActionId[] = [
 	'expense',
 	'income',
+	'deposit',
 	'save',
 	'today',
 	'week',
@@ -196,24 +213,21 @@ export const COMMAND_ORDER: ActionId[] = [
 	'undo',
 	'categories',
 	'country',
+	'settings',
 	'commands',
 	'main',
 	'help'
 ];
 
-/** Главный экран клавиатуры: крупные кнопки самого частого. */
-export const MAIN_ROWS: ActionId[][] = [
-	['expense', 'income', 'save'],
-	['today', 'week', 'month'],
-	['advice', 'balance', 'commands']
-];
+/** Главный экран клавиатуры: расход и доход, под ними — вход во всё остальное. */
+export const MAIN_ROWS: ActionId[][] = [['expense', 'income'], ['settings']];
 
-/** Экран «Команды»: всё, что умеет бот. */
-export const COMMAND_ROWS: ActionId[][] = [
-	['expense', 'income', 'save'],
+/** Экран «≡ Налаштування»: всё, что умеет бот, кроме расхода и дохода. */
+export const SETTINGS_ROWS: ActionId[][] = [
 	['today', 'week', 'month'],
-	['advice', 'balance', 'last'],
-	['undo', 'categories', 'country'],
+	['deposit', 'save', 'balance'],
+	['advice', 'last', 'undo'],
+	['categories', 'country', 'commands'],
 	['help', 'main']
 ];
 
@@ -241,7 +255,7 @@ function replyKeyboard(rows: ActionId[][]): ReplyKeyboardMarkup {
 }
 
 export const mainKeyboard = replyKeyboard(MAIN_ROWS);
-export const commandsKeyboard = replyKeyboard(COMMAND_ROWS);
+export const settingsKeyboard = replyKeyboard(SETTINGS_ROWS);
 
 /** «📊 Сегодня» → «сегодня»: без значков, знаков и лишних пробелов. */
 function bareLabel(text: string): string {

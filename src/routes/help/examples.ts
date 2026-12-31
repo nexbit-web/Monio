@@ -112,9 +112,11 @@ export const LEARN_CHAT: Msg[] = [
 
 /** Клавиатура внизу чата. */
 export const KEYBOARD: Btn[][] = [
-	[{ text: '− Витрата', tone: 'danger' }, { text: '+ Дохід', tone: 'success' }, '🐷 Відкласти'],
-	['📊 Сьогодні', '📅 Місяць'],
-	['💳 Рахунки', '📋 Команди']
+	[
+		{ text: '− Витрата', tone: 'danger' },
+		{ text: '+ Дохід', tone: 'success' }
+	],
+	[{ text: '≡ Налаштування', tone: 'primary' }]
 ];
 
 export const KEYBOARD_CHAT: Msg[] = [

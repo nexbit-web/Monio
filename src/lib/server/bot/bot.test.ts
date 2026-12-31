@@ -6,8 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatMoney } from '../../money.ts';
 import { FAILED, HELP, NOT_LINKED, NO_AMOUNT, ONLY_TEXT, UNKNOWN_COMMAND } from './render.ts';
-import { ACTIONS, COMMAND_ORDER, COMMAND_ROWS, MAIN_ROWS } from './ui.ts';
-import { PENDING_TTL_MS } from './bot.ts';
+import { ACTIONS, COMMAND_ORDER, MAIN_ROWS, SETTINGS_ROWS } from './ui.ts';
+import { DEPOSIT_PENDING, PENDING_TTL_MS } from './bot.ts';
 import {
 	TG_ID,
 	buttons,
@@ -331,6 +331,96 @@ describe('запись одним сообщением', () => {
 });
 
 // ── Ввод кнопками ───────────────────────────────────────────────────────
+
+describe('💰 Внести — деньги, которые просто есть', () => {
+	it('«внести 5000» — на основной счёт, без категории, остаток растёт', async () => {
+		const card = t.acc('Карта');
+		card.openingBalance = 100000;
+		await t.send('внести 5000');
+		expect(t.lastTx()).toMatchObject({
+			type: 'DEPOSIT',
+			amount: 500000,
+			accountId: card.id,
+			categoryId: null,
+			note: null
+		});
+		const msg = t.tg.lastSent();
+		expect(msg.text).toContain(`✅ <b>+${formatMoney(500000)}</b> · 💰 Внесено`);
+		expect(msg.text).toContain(`Тепер на «Карта»: <b>${formatMoney(600000)}</b>`);
+		expect(msg.text).toContain('Не дохід');
+		// ни категорий, ни «это доход»: только счёт, правка и удаление
+		expect(callbacks(msg).map((c) => c.split(':')[0])).toEqual(['accs', 'ed', 'del']);
+	});
+
+	it('это не доход: в итогах месяца его нет, а в остатках — есть', async () => {
+		await t.send('внести 5000');
+		await t.send('📅 Місяць');
+		expect(t.tg.lastText()).toContain(`🟢 Доходи: <b>${formatMoney(0)}</b>`);
+		await t.send('💳 Рахунки');
+		expect(t.tg.lastText()).toContain(`💳 Карта — <b>${formatMoney(500000)}</b>`);
+	});
+
+	it.each([
+		['вніс 2000 готівка', 'Наличные'],
+		['внесла 2000 на картку', 'Карта'],
+		['2000 внести наличными', 'Наличные']
+	])('«%s» — на счёт, названный словом', async (text, account) => {
+		await t.send(text);
+		expect(t.lastTx()).toMatchObject({
+			type: 'DEPOSIT',
+			amount: 200000,
+			accountId: t.acc(account).id,
+			note: null
+		});
+	});
+
+	it('кнопка «💰 Внести» → сумма следующим сообщением', async () => {
+		await t.send('💰 Внести');
+		expect(link().pendingCategoryId).toBe(DEPOSIT_PENDING);
+		expect(t.tg.lastText()).toContain('<b>Внести гроші</b>');
+		expect(callbacks(t.tg.lastSent())).toEqual(['unpick']);
+
+		await t.send('3000 з конверта');
+		expect(t.lastTx()).toMatchObject({ type: 'DEPOSIT', amount: 300000, note: 'з конверта' });
+		expect(link().pendingCategoryId).toBeNull();
+
+		// дальше — обычные записи
+		await t.send('250 кава');
+		expect(t.lastTx().type).toBe('EXPENSE');
+	});
+
+	it('передумал — «✕ Скасувати», и сумма снова обычная трата', async () => {
+		await t.send('💰 Внести');
+		await t.tap('unpick');
+		expect(link().pendingCategoryId).toBeNull();
+		await t.send('250 кава');
+		expect(t.lastTx().type).toBe('EXPENSE');
+	});
+
+	it('«внесок за квартиру» и «поповнив телефон» — это траты, а не внесение', async () => {
+		await t.send('внесок за квартиру 500');
+		expect(t.lastTx().type).toBe('EXPENSE');
+		await t.send('поповнив телефон 100');
+		expect(t.lastTx().type).toBe('EXPENSE');
+	});
+
+	it('у внесения нет категории: «это доход» и выбор категории не срабатывают', async () => {
+		await t.send('внести 5000');
+		const tx = t.lastTx();
+		const salary = t.cat('Зарплата', 'INCOME');
+		await t.tap(`tt:${tx.id}`);
+		await t.tap(`sc:${tx.id}:${salary.id}`);
+		expect(t.lastTx()).toMatchObject({ type: 'DEPOSIT', categoryId: null });
+	});
+
+	it('счёт внесения можно поменять кнопкой', async () => {
+		await t.send('внести 5000');
+		const cash = t.acc('Наличные');
+		await t.tap(`sa:${t.lastTx().id}:${cash.id}`);
+		expect(t.lastTx().accountId).toBe(cash.id);
+		expect(t.tg.lastEdit().text).toContain('💰 Внесено');
+	});
+});
 
 describe('ввод кнопками «− Витрата» / «+ Дохід»', () => {
 	it('«− Витрата» — категории расходов кнопками', async () => {
@@ -1097,18 +1187,30 @@ describe('🧾 Історія і ↩️ Скасувати', () => {
 // ── Клавиатура и команды ────────────────────────────────────────────────
 
 describe('клавиатура внизу и команды', () => {
-	it('«📋 Команди» — экран со всеми командами; «‹ Назад» — главный', async () => {
-		await t.send('📋 Команди');
+	it('внизу — только «Витрата», «Дохід» и широкая «≡ Налаштування»', async () => {
+		await t.send('меню');
+		expect(keyboardRows(t.tg.lastSent())).toEqual([['− Витрата', '+ Дохід'], ['≡ Налаштування']]);
+	});
+
+	it('«≡ Налаштування» — все остальные кнопки; «‹ Назад» — главный экран', async () => {
+		await t.send('≡ Налаштування');
 		const msg = t.tg.lastSent();
-		expect(keyboardRows(msg)).toEqual(labels(COMMAND_ROWS));
-		for (const id of COMMAND_ORDER) expect(msg.text).toContain(`/${ACTIONS[id].command} — `);
+		expect(msg.text).toContain('<b>Налаштування</b>');
+		expect(keyboardRows(msg)).toEqual(labels(SETTINGS_ROWS));
 
 		await t.send('‹ Назад');
 		expect(keyboardRows(t.tg.lastSent())).toEqual(labels(MAIN_ROWS));
 	});
 
+	it('«📋 Команди» — список всех команд, кнопки «Налаштування» остаются', async () => {
+		await t.send('📋 Команди');
+		const msg = t.tg.lastSent();
+		expect(keyboardRows(msg)).toEqual(labels(SETTINGS_ROWS));
+		for (const id of COMMAND_ORDER) expect(msg.text).toContain(`/${ACTIONS[id].command} — `);
+	});
+
 	it('каждая кнопка клавиатуры что-то делает', async () => {
-		const all = new Set([...MAIN_ROWS.flat(), ...COMMAND_ROWS.flat()]);
+		const all = new Set([...MAIN_ROWS.flat(), ...SETTINGS_ROWS.flat()]);
 		for (const id of all) {
 			t.tg.reset();
 			await t.send(ACTIONS[id].label);
@@ -1139,7 +1241,10 @@ describe('клавиатура внизу и команды', () => {
 		['історія', 'Операцій поки немає'],
 		['история', 'Операцій поки немає'],
 		['команди', '📋 <b>Усі команди</b>'],
-		['команды', '📋 <b>Усі команди</b>']
+		['команды', '📋 <b>Усі команди</b>'],
+		['налаштування', '<b>Налаштування</b>'],
+		['настройки', '<b>Налаштування</b>'],
+		['внести', '<b>Внести гроші</b>']
 	])('слово без значка — по-украински и по-русски: «%s»', async (word, reply) => {
 		await t.send(word);
 		expect(t.tg.lastText()).toContain(reply);

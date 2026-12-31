@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractAccount, extractSaving, parseEntry, tidyNote } from './parse';
+import { extractAccount, extractDeposit, extractSaving, parseEntry, tidyNote } from './parse';
 import { formatMoney, parseAmount } from '../../money';
 import { matchCategory, learnableWord } from '../finance/categorize';
 import { DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES } from '../finance/defaults';
@@ -157,6 +157,26 @@ describe('tidyNote — описание без повисших слов', () =>
 	])('«%s» → «%s»', (note, tidy) => {
 		expect(tidyNote(note)).toBe(tidy);
 	});
+});
+
+describe('extractDeposit — «внести» словом', () => {
+	it.each([
+		['внести', ''],
+		['Внести', ''],
+		['вніс готівка', 'готівка'],
+		['внесла на картку', 'на картку'],
+		['внесли з конверта', 'з конверта'],
+		['внеси', ''],
+		['внес', ''],
+		['внесено', '']
+	])('«%s» — внесение, остаётся «%s»', (note, rest) =>
+		expect(extractDeposit(note)).toEqual({ note: rest })
+	);
+
+	it.each(['внесок за квартиру', 'членський внесок', 'поповнив телефон', 'пополнил карту', 'кава'])(
+		'«%s» — не внесение',
+		(note) => expect(extractDeposit(note)).toBeNull()
+	);
 });
 
 describe('extractSaving — «отложить» словом', () => {

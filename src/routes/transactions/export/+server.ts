@@ -4,7 +4,12 @@ import { dayKeyOf, formatTime } from '$lib/date';
 import { countryName, ledgerOf } from '$lib/countries';
 import type { RequestHandler } from './$types';
 
-const TYPE_LABEL = { EXPENSE: 'Расход', INCOME: 'Доход', TRANSFER: 'Перевод' } as const;
+const TYPE_LABEL = {
+	EXPENSE: 'Расход',
+	INCOME: 'Доход',
+	TRANSFER: 'Перевод',
+	DEPOSIT: 'Внесение'
+} as const;
 const SOURCE_LABEL = { WEB: 'CRM', TELEGRAM: 'Telegram', APPLE_PAY: 'Apple Pay' } as const;
 
 /** Экранирование для CSV + защита от формул: Excel выполнит ячейку, начинающуюся с = + - @. */
@@ -54,7 +59,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			dayKeyOf(r.occurredAt, tz),
 			formatTime(r.occurredAt, tz),
 			TYPE_LABEL[r.type],
-			r.category?.name ?? (r.type === 'TRANSFER' ? '' : 'Без категории'),
+			r.category?.name ?? (r.type === 'TRANSFER' || r.type === 'DEPOSIT' ? '' : 'Без категории'),
 			r.toAccount ? `${r.account.name} → ${r.toAccount.name}` : r.account.name,
 			((sign * r.amount) / 100).toFixed(2).replace('.', ','),
 			r.currency,

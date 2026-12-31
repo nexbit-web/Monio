@@ -16,7 +16,7 @@ const inRange = (r: Range) => ({ gte: r.start, lt: r.end });
 /** Записи страны ledger — для where у Prisma. */
 export const inLedger = (l: Ledger) => ({ country: l.country, currency: l.currency });
 
-/** Сумма доходов и расходов за период (переводы между счетами не считаются). */
+/** Сумма доходов и расходов за период (переводы и внесения не считаются). */
 export async function totalsByType(
 	db: PrismaClient,
 	userId: string,
@@ -69,7 +69,7 @@ export async function totalsByMonth(
 		WHERE "userId" = ${userId}
 		  AND "country" = ${ledger.country} AND "currency" = ${ledger.currency}
 		  AND "occurredAt" >= ${range.start} AND "occurredAt" < ${range.end}
-		  AND "type" <> 'TRANSFER'
+		  AND "type" IN ('INCOME', 'EXPENSE')
 		GROUP BY 1, 2`;
 
 	const out = new Map<string, { income: number; expense: number }>();
@@ -125,7 +125,7 @@ export async function cellsByMonth(
 		WHERE "userId" = ${userId}
 		  AND "country" = ${ledger.country} AND "currency" = ${ledger.currency}
 		  AND "occurredAt" >= ${range.start} AND "occurredAt" < ${range.end}
-		  AND "type" <> 'TRANSFER'
+		  AND "type" IN ('INCOME', 'EXPENSE')
 		GROUP BY 1, 2, 3`;
 	return rows.map((r) => ({ ...r, total: Number(r.total) }));
 }
@@ -191,7 +191,7 @@ export async function expenseByDay(
 
 /**
  * Остаток каждого счёта в стране ledger: начальный (если счёт заведён в этой
- * стране) + доходы − расходы ± переводы — только в её валюте. Тот же счёт
+ * стране) + доходы и внесения − расходы ± переводы — только в её валюте. Тот же счёт
  * «Карта» в Польше и в Украине — два разных остатка.
  */
 export async function accountBalances(
@@ -221,7 +221,8 @@ export async function accountBalances(
 	const balance = new Map(accounts.map((a) => [a.id, opening(a)]));
 	for (const f of flows) {
 		const sum = f._sum.amount ?? 0;
-		const delta = f.type === 'INCOME' ? sum : -sum; // расход и исходящий перевод уменьшают остаток
+		// доход и внесение остаток увеличивают, расход и исходящий перевод — уменьшают
+		const delta = f.type === 'INCOME' || f.type === 'DEPOSIT' ? sum : -sum;
 		balance.set(f.accountId, (balance.get(f.accountId) ?? 0) + delta);
 	}
 	for (const t of incoming) {

@@ -2,7 +2,7 @@
  * Telegram-бот FinTrack. Главное — записать трату за одно сообщение:
  * «250 продукты» → запись, категория узнана, ответ с кнопками исправления.
  *
- * Управление — клавиатурой внизу чата (ui.ts): главный экран и «Команды».
+ * Управление — клавиатурой внизу чата (ui.ts): главный экран и «Налаштування».
  * Тексты — render.ts, база — store.ts. Бот обращается к базе минимально:
  * запись операции — три запроса (привязка; категории + счета + траты месяца
  * параллельно; создание), карточка собирается из уже загруженного.
@@ -24,7 +24,7 @@ import { isWeekKey, weekKeyOf } from '../../week.ts';
 import { T_REPORTS, adviceView, loadMonth, weekView, type ReportUser } from './reports.ts';
 import { formatDayShort, monthName } from './dates.ts';
 import { bestMatch, dropNameWords, learnableWord, matchCategory } from '../finance/categorize.ts';
-import { extractAccount, extractSaving, parseEntry, tidyNote } from './parse.ts';
+import { extractAccount, extractDeposit, extractSaving, parseEntry, tidyNote } from './parse.ts';
 import { placeLast, toEntryText, toNoteText } from '../voice/transcript.ts';
 import { goalProgressText, saveScreenText } from './advice-text.ts';
 import {
@@ -49,11 +49,13 @@ import {
 	NO_ACCOUNTS,
 	NO_AMOUNT,
 	ONLY_TEXT,
+	SETTINGS_TEXT,
 	T,
 	UNKNOWN_COMMAND,
 	WELCOME_BACK,
 	askAmountText,
 	askCategoryText,
+	askDepositText,
 	balanceText,
 	cardText,
 	categoriesText,
@@ -62,6 +64,7 @@ import {
 	commandsText,
 	dayText,
 	deletedText,
+	depositFooter,
 	historyText,
 	monthText,
 	newLinkAlert,
@@ -71,6 +74,7 @@ import {
 } from './render.ts';
 import { autoRetry } from './retry.ts';
 import {
+	hasCategory,
 	pendingFields,
 	withLinkCache,
 	type Account,
@@ -85,12 +89,12 @@ import {
 	ACTIONS,
 	COMMAND_ORDER,
 	btn,
-	commandsKeyboard,
 	grid,
 	inline,
 	isOldLabel,
 	mainKeyboard,
 	matchButton,
+	settingsKeyboard,
 	type ActionId
 } from './ui.ts';
 
@@ -118,6 +122,12 @@ const MAX_HINTS = 150;
 
 /** Сколько ждём сумму после выбора категории кнопкой — или новую сумму/описание при правке. */
 export const PENDING_TTL_MS = 15 * 60_000;
+
+/**
+ * Нажали «💰 Внести» — ждём сумму. Хранится там же, где выбранная категория:
+ * id категорий — cuid, со словом не совпадут.
+ */
+export const DEPOSIT_PENDING = 'deposit';
 
 /** Как в CRM: длиннее описание не сохраняем. */
 const MAX_NOTE = 500;
@@ -161,6 +171,7 @@ export function cardKeyboard(
 		]);
 
 	if (tx.type === 'TRANSFER') return inline([[change, remove]]);
+	if (tx.type === 'DEPOSIT') return inline([[btn(T.account, `accs:${tx.id}`)], [change, remove]]);
 
 	if (mode === 'categories' || !tx.category) {
 		const kind: Kind = tx.type;
@@ -303,6 +314,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 	const actions: Record<ActionId, (ctx: BotContext) => Promise<unknown>> = {
 		expense: (ctx) => askCategory(ctx, 'EXPENSE'),
 		income: (ctx) => askCategory(ctx, 'INCOME'),
+		deposit: (ctx) => showDeposit(ctx),
 		save: (ctx) => showSave(ctx),
 		today: (ctx) => showDay(ctx, dayKeyOf(new Date(), me(ctx).tz)),
 		week: (ctx) => showWeek(ctx, weekKeyOf(new Date(), me(ctx).tz)),
@@ -315,14 +327,17 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		categories: async (ctx) =>
 			ctx.reply(categoriesText(await store.categories(me(ctx).userId)), { parse_mode: 'HTML' }),
 		help: (ctx) => ctx.reply(HELP, { parse_mode: 'HTML', reply_markup: mainKeyboard }),
+		settings: (ctx) =>
+			ctx.reply(SETTINGS_TEXT, { parse_mode: 'HTML', reply_markup: settingsKeyboard }),
 		commands: (ctx) =>
-			ctx.reply(commandsText(), { parse_mode: 'HTML', reply_markup: commandsKeyboard }),
+			ctx.reply(commandsText(), { parse_mode: 'HTML', reply_markup: settingsKeyboard }),
 		main: (ctx) => ctx.reply(MAIN_TEXT, { parse_mode: 'HTML', reply_markup: mainKeyboard })
 	};
 
 	async function runAction(ctx: BotContext, id: ActionId, oldKeyboard = false) {
 		// Ушёл в другой раздел — значит, сумму для выбранной категории уже не ждём.
-		if (id !== 'expense' && id !== 'income') await clearPending(ctx);
+		// «Внести» сам начинает ждать сумму — ему чистить нечего.
+		if (id !== 'expense' && id !== 'income' && id !== 'deposit') await clearPending(ctx);
 		if (oldKeyboard) await ctx.reply(T.keyboardUpdated, { reply_markup: mainKeyboard });
 		await actions[id](ctx);
 	}
@@ -483,6 +498,10 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		// «нз 1000», «відклав 500» — не трата, а отложенные деньги
 		const saving = extractSaving(entry.note);
 		if (saving) return recordSaving(ctx, entry.amount, saving.note, occurredAt, heard);
+		// «внести 5000» или сумма после кнопки «💰 Внести» — не доход, просто деньги на счёт
+		const deposit = extractDeposit(entry.note);
+		if (deposit || pendingCategoryId(ctx) === DEPOSIT_PENDING)
+			return recordDeposit(ctx, entry.amount, deposit?.note ?? entry.note, occurredAt, heard);
 
 		const month = monthKeyOf(occurredAt, tz);
 		const [categories, accounts, spent] = await Promise.all([
@@ -660,6 +679,71 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		if (removed) await recordSaving(ctx, amount, '', new Date());
 	});
 
+	// ── Внести: деньги, которые просто есть ─────────────────────────────
+
+	/**
+	 * «внести 5000» — остаток счёта (названного словом или основного) растёт,
+	 * но это не доход: в отчётах, у наставника и в цели не считается.
+	 */
+	async function recordDeposit(
+		ctx: BotContext,
+		amount: number,
+		text: string,
+		occurredAt: Date,
+		heard?: string
+	) {
+		const { userId, tz, telegramId } = me(ctx);
+		const accounts = await store.accounts(userId);
+		const named = extractAccount(text, accounts);
+		const account = named.account ?? defaultOf(accounts);
+		if (!account) {
+			await ctx.reply(NO_ACCOUNTS, { reply_markup: mainKeyboard });
+			return;
+		}
+		const [tx] = await Promise.all([
+			store.createTx({
+				userId,
+				type: 'DEPOSIT',
+				amount,
+				occurredAt,
+				accountId: account.id,
+				categoryId: null,
+				note: tidyNote(named.note).slice(0, MAX_NOTE) || null,
+				ledger: here(ctx)
+			}),
+			me(ctx).pendingCategoryId ? store.setPending(telegramId, null) : null
+		]);
+		const footer = await balanceFooter(ctx, account);
+		await ctx.reply(cardText(tx, tz, { footer, heard }), {
+			parse_mode: 'HTML',
+			reply_markup: cardKeyboard(tx, [])
+		});
+	}
+
+	/** «💳 Тепер на «Карта»: 12 340 ₴». Не посчитали — без строки, внесение уже записано. */
+	async function balanceFooter(ctx: BotContext, account: Account): Promise<string> {
+		try {
+			const balances = await store.balances(me(ctx).userId, here(ctx));
+			return depositFooter(account.name, balances.get(account.id) ?? 0, here(ctx).currency);
+		} catch (err) {
+			console.error('[bot] не посчитали остаток после внесения:', err);
+			return '';
+		}
+	}
+
+	/** «💰 Внести»: ждём сумму следующим сообщением — её добавим к основному счёту. */
+	async function showDeposit(ctx: BotContext) {
+		const { userId, telegramId } = me(ctx);
+		const [accounts] = await Promise.all([
+			store.accounts(userId),
+			store.setPending(telegramId, DEPOSIT_PENDING)
+		]);
+		await ctx.reply(askDepositText(defaultOf(accounts)?.name ?? null), {
+			parse_mode: 'HTML',
+			reply_markup: inline([[btn(T.cancel, 'unpick')]])
+		});
+	}
+
 	// ── Выбор категории перед суммой ────────────────────────────────────
 
 	function pickerKeyboard(categories: Category[], kind: Kind): InlineKeyboardMarkup {
@@ -736,7 +820,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 	async function showCard(ctx: BotContext, tx: Tx, mode: CardMode = 'view', messageId?: number) {
 		const { userId, tz } = me(ctx);
 		const needCategories =
-			mode === 'categories' || (mode === 'view' && !tx.category && tx.type !== 'TRANSFER');
+			hasCategory(tx.type) && (mode === 'categories' || (mode === 'view' && !tx.category));
 		const [extra, categories] = await Promise.all([
 			cardExtra(userId, tz, tx),
 			needCategories ? store.categories(userId) : ([] as Category[])
@@ -769,7 +853,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		const [, txId, categoryId] = ctx.match;
 		const [tx, categories] = await Promise.all([store.tx(userId, txId), store.categories(userId)]);
 		const category = categories.find((c) => c.id === categoryId);
-		if (!tx || !category || tx.type === 'TRANSFER') {
+		if (!tx || !category || !hasCategory(tx.type)) {
 			await ctx.answerCallbackQuery({ text: T.txOrCategoryGone });
 			return;
 		}
@@ -798,7 +882,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 	bot.callbackQuery(/^tt:(\w+)$/, async (ctx) => {
 		const { userId } = me(ctx);
 		const tx = await store.tx(userId, ctx.match[1]);
-		if (!tx || tx.type === 'TRANSFER') {
+		if (!tx || !hasCategory(tx.type)) {
 			await ctx.answerCallbackQuery({ text: NOT_FOUND });
 			return;
 		}

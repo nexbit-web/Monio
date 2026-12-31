@@ -314,7 +314,7 @@ describe('счета, история, категории, команды', () =>
 
 	it('подсказки называют кнопки так, как они подписаны', () => {
 		expect(HELP).toContain(`«${ACTIONS.expense.label}» / «${ACTIONS.income.label}»`);
-		expect(NO_AMOUNT).toContain(`«${ACTIONS.commands.label}»`);
+		expect(NO_AMOUNT).toContain(`«${ACTIONS.settings.label}»`);
 	});
 });
 

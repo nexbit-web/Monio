@@ -61,7 +61,18 @@
 			label: 'Переводы',
 			hint: data.counts.transfer ? String(data.counts.transfer) : undefined,
 			active: f.type === 'TRANSFER'
-		}
+		},
+		// вкладка появляется, когда внесения есть (или открыт их фильтр)
+		...(data.counts.deposit || f.type === 'DEPOSIT'
+			? [
+					{
+						href: withParams({ type: 'DEPOSIT' }),
+						label: 'Внесения',
+						hint: data.totals.deposit ? `+${money(data.totals.deposit)}` : undefined,
+						active: f.type === 'DEPOSIT'
+					}
+				]
+			: [])
 	]);
 
 	const groups = $derived.by(() => {

@@ -10,7 +10,7 @@ const optionalId = id.optional().transform((v) => v || undefined);
 
 export const txFormSchema = z.object({
 	id: optionalId,
-	type: z.enum(['EXPENSE', 'INCOME', 'TRANSFER']),
+	type: z.enum(['EXPENSE', 'INCOME', 'TRANSFER', 'DEPOSIT']),
 	amount: z.string().max(40),
 	accountId: id.min(1),
 	toAccountId: optionalId,
@@ -59,7 +59,7 @@ export async function saveTransaction(
 		if (!to) return { ok: false, message: 'Выбери счёт, на который переводишь' };
 		if (to.id === account.id) return { ok: false, message: 'Счета перевода должны отличаться' };
 		toAccountId = to.id;
-	} else if (f.categoryId) {
+	} else if (f.categoryId && f.type !== 'DEPOSIT') {
 		const category = await db.category.findFirst({ where: { id: f.categoryId, userId } });
 		if (!category || category.kind !== f.type) {
 			return { ok: false, message: 'Категория не подходит к типу операции' };

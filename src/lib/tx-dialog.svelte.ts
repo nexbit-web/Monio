@@ -2,7 +2,12 @@ import { getContext, setContext } from 'svelte';
 import { toLocalInput } from './date';
 import { toInputAmount } from './money';
 
-export type TxType = 'EXPENSE' | 'INCOME' | 'TRANSFER';
+/** DEPOSIT — внесение: деньги, которые просто есть; остаток растёт, но это не доход. */
+export type TxType = 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'DEPOSIT';
+
+/** Знак перед суммой: доход и внесение — «+», расход — «−», перевод — без знака. */
+export const signOf = (type: TxType) =>
+	type === 'INCOME' || type === 'DEPOSIT' ? '+' : type === 'EXPENSE' ? '−' : '';
 
 /** Что подставить в форму: пусто — новая операция, с id — редактирование. */
 export type TxDraft = {

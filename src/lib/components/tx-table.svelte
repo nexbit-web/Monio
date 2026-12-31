@@ -12,11 +12,12 @@
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import ApplePayLogo from './apple-pay-logo.svelte';
 	import { useMoney } from '$lib/money-context';
+	import { signOf } from '$lib/tx-dialog.svelte';
 
 	type Ref = { id: string; name: string; icon: string } | null;
 	type Row = {
 		id: string;
-		type: 'EXPENSE' | 'INCOME' | 'TRANSFER';
+		type: 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'DEPOSIT';
 		amount: number;
 		occurredAt: Date;
 		note: string | null;
@@ -83,9 +84,15 @@
 					</span>
 
 					<span class="{cell} gap-2" role="cell">
-						<FinIcon icon={r.category?.icon} transfer={r.type === 'TRANSFER'} size={22} />
+						<FinIcon
+							icon={r.type === 'DEPOSIT' ? 'moneybag' : r.category?.icon}
+							transfer={r.type === 'TRANSFER'}
+							size={22}
+						/>
 						{#if r.type === 'TRANSFER'}
 							<span class="truncate font-medium">Перевод</span>
+						{:else if r.type === 'DEPOSIT'}
+							<span class="truncate font-medium">Внесение</span>
 						{:else if r.category}
 							<span class="truncate font-medium">{r.category.name}</span>
 						{:else}
@@ -122,11 +129,11 @@
 							cell,
 							'justify-end font-semibold tabular-nums',
 							r.type === 'INCOME' && 'text-signal-green',
-							r.type === 'TRANSFER' && 'text-muted-foreground'
+							(r.type === 'TRANSFER' || r.type === 'DEPOSIT') && 'text-muted-foreground'
 						)}
 						role="cell"
 					>
-						{r.type === 'INCOME' ? '+' : r.type === 'EXPENSE' ? '−' : ''}{money(r.amount)}
+						{signOf(r.type)}{money(r.amount)}
 					</span>
 				</button>
 			{/each}

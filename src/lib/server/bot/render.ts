@@ -22,7 +22,7 @@ import { dayKeyOf, dayRange, daysInMonth, formatTime, shiftMonth, utcOffset } fr
 import { iconEmoji } from '../../icon-keys.ts';
 import { dayHeading, formatDay, formatWhen, monthGen, monthLoc, monthTitle } from './dates.ts';
 import { ACTIONS, COMMAND_ORDER } from './ui.ts';
-import type { Account, Category, Tx, TxType } from './store.ts';
+import { hasCategory, type Account, type Category, type Tx, type TxType } from './store.ts';
 
 /** Предел Telegram на длину сообщения. */
 export const MAX_TEXT = 4096;
@@ -30,9 +30,9 @@ export const MAX_TEXT = 4096;
 export const esc = (s: string) =>
 	s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** −250 ₴ / +30 000 ₴ / 5 000 ₴ (перевод) */
+/** −250 ₴ / +30 000 ₴ (доход и внесение) / 5 000 ₴ (перевод) */
 export function signed(type: TxType, amount: number, code = 'UAH'): string {
-	if (type === 'INCOME') return `+${formatMoney(amount, { code })}`;
+	if (type === 'INCOME' || type === 'DEPOSIT') return `+${formatMoney(amount, { code })}`;
 	if (type === 'EXPENSE') return `−${formatMoney(amount, { code })}`;
 	return formatMoney(amount, { code });
 }
@@ -42,8 +42,9 @@ export const iconed = (x: { icon: string; name: string }) => `${iconEmoji(x.icon
 /** Подпись для кнопки — без HTML: Telegram показывает текст кнопок как есть. */
 export const plainIconed = (x: { icon: string; name: string }) => `${iconEmoji(x.icon)} ${x.name}`;
 
-/** «🍏 Продукты» / «🐷 Відкладено → Накопления» / «🔄 Переказ → Карта» / «❓ без категорії» */
+/** «🍏 Продукты» / «🐷 Відкладено → Накопления» / «🔄 Переказ → Карта» / «💰 Внесено» / «❓ без категорії» */
 export function txLabel(tx: Pick<Tx, 'type' | 'category' | 'toAccount'>): string {
+	if (tx.type === 'DEPOSIT') return '💰 Внесено';
 	if (tx.type === 'TRANSFER')
 		return tx.toAccount?.type === 'SAVINGS'
 			? `🐷 Відкладено → ${esc(tx.toAccount.name)}`
@@ -89,11 +90,11 @@ export const heardLine = (heard: string) => `🎙 <i>«${esc(heard)}»</i>`;
 export const APPLE_PAY_LINE = '📲 <i>Оплата Apple Pay</i>';
 
 export function cardText(tx: Tx, tz: string, extra: CardExtra = {}): string {
-	const mark = tx.type !== 'TRANSFER' && !tx.category ? '❓' : '✅';
-	const head =
-		tx.type !== 'TRANSFER' && !tx.category
-			? `${mark} <b>${signed(tx.type, tx.amount, tx.currency)}</b> · <i>без категорії</i>`
-			: `${mark} <b>${signed(tx.type, tx.amount, tx.currency)}</b> · ${txLabel(tx)}`;
+	const unsorted = hasCategory(tx.type) && !tx.category;
+	const mark = unsorted ? '❓' : '✅';
+	const head = unsorted
+		? `${mark} <b>${signed(tx.type, tx.amount, tx.currency)}</b> · <i>без категорії</i>`
+		: `${mark} <b>${signed(tx.type, tx.amount, tx.currency)}</b> · ${txLabel(tx)}`;
 
 	const lines = [head, `${iconed(tx.account)} · ${formatWhen(tx.occurredAt, tz)}`];
 	if (extra.heard) lines.unshift(heardLine(extra.heard), '');
@@ -134,6 +135,25 @@ export function deletedText(tx: Tx): string {
 }
 
 // ── Ввод кнопками ───────────────────────────────────────────────────────
+
+/** «💰 Внести»: ждём сумму следующим сообщением. */
+export function askDepositText(account: string | null): string {
+	return [
+		'💰 <b>Внести гроші</b> — скільки?',
+		`Надішли суму${account ? ` — додам до залишку «${esc(account)}»` : ''}: <code>5000</code>`,
+		'Інший рахунок — словом: <code>2000 готівка</code>',
+		'',
+		'Це не дохід: росте тільки залишок, у звітах і порадах не рахується.'
+	].join('\n');
+}
+
+/** Под карточкой внесения: сколько теперь на счёте. */
+export function depositFooter(account: string, balance: number, code: string): string {
+	return [
+		`💳 Тепер на «${esc(account)}»: <b>${formatMoney(balance, { code })}</b>`,
+		'<i>Не дохід — у звітах не рахується.</i>'
+	].join('\n');
+}
 
 export function askCategoryText(kind: 'EXPENSE' | 'INCOME'): string {
 	return kind === 'EXPENSE'
@@ -355,7 +375,7 @@ export function categoriesText(categories: Category[]): string {
 	);
 }
 
-const { expense, income, commands } = ACTIONS;
+const { expense, income, settings } = ACTIONS;
 
 export const HELP = [
 	'<b>Як записувати</b>',
@@ -375,7 +395,10 @@ export const HELP = [
 	'',
 	'<b>Кнопки внизу</b>',
 	`«${expense.label}» / «${income.label}» — обрати категорію й написати суму.`,
-	`«${commands.label}» — усе інше: історія, скасування, категорії.`,
+	`«${settings.label}» — усе інше: внести гроші, звіти, рахунки, історія, категорії.`,
+	'',
+	'<b>Внести гроші</b>',
+	'<code>внести 5000</code> — гроші, які в тебе просто є: додаю до залишку основного рахунку. Це не дохід — у звітах не рахується. На інший рахунок: <code>внести 2000 готівка</code>.',
 	'',
 	'<b>Відкладати — ціль $100 на місяць</b>',
 	'<code>нз 1000</code> або <code>відклав 1000</code> — переказую на рахунок «Накопления». До цілі рахується лише те, що відклав сам.',
@@ -402,6 +425,11 @@ export function commandsText(): string {
 }
 
 export const MAIN_TEXT = '👌 Головні кнопки — внизу. Або просто напиши: <code>250 продукти</code>';
+
+export const SETTINGS_TEXT = [
+	`≡ <b>Налаштування</b> — обери розділ кнопкою внизу.`,
+	`Записувати можна й тут — просто напиши: <code>250 продукти</code>. Назад — «${ACTIONS.main.label}».`
+].join('\n');
 
 export const NOT_LINKED = [
 	'👋 Привіт! Це <b>FinTrack</b> — облік доходів і витрат.',
@@ -431,14 +459,14 @@ export function newLinkAlert(who: { firstName: string | null; username: string |
 export const LINK_EXPIRED =
 	'⛔ Посилання застаріло або вже використане. Отримай нове: FinTrack → Настройки → Telegram-бот.';
 
-export const NO_AMOUNT = `🤔 Не знайшов суму. Напиши, наприклад: <code>250 продукти</code> або <code>+30000 зарплата</code>.\nУсі команди — кнопка «${commands.label}».`;
+export const NO_AMOUNT = `🤔 Не знайшов суму. Напиши, наприклад: <code>250 продукти</code> або <code>+30000 зарплата</code>.\nУсі команди — кнопка «${settings.label}».`;
 
 export const NO_ACCOUNTS = '💳 Немає жодного активного рахунку — створи його в FinTrack → Счета.';
 
 export const ONLY_TEXT =
 	'Я розумію текст і голосові: напиши або скажи суму й на що, наприклад <code>250 продукти</code>';
 
-export const UNKNOWN_COMMAND = `🤔 Не знаю такої команди. Усі команди — кнопка «${commands.label}».`;
+export const UNKNOWN_COMMAND = `🤔 Не знаю такої команди. Усі команди — кнопка «${settings.label}».`;
 
 export const FAILED = '⚠️ Щось пішло не так — спробуй ще раз за кілька секунд.';
 

@@ -2,17 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
 	ACTIONS,
 	COMMAND_ORDER,
-	COMMAND_ROWS,
 	DIM_EMOJI,
 	INPUT_PLACEHOLDER,
 	MAIN_ROWS,
+	SETTINGS_ROWS,
 	btn,
-	commandsKeyboard,
 	grid,
 	inline,
 	isOldLabel,
 	mainKeyboard,
 	matchButton,
+	settingsKeyboard,
 	type ActionId
 } from './ui.ts';
 
@@ -40,30 +40,31 @@ describe('команды', () => {
 });
 
 describe('клавиатура внизу', () => {
-	it('главный экран: расход, доход и «отложить» первыми, «Команды» — вход в остальное', () => {
-		expect(MAIN_ROWS[0]).toEqual(['expense', 'income', 'save']);
-		expect(MAIN_ROWS.flat()).toContain('commands');
-		expect(MAIN_ROWS.every((row) => row.length <= 3)).toBe(true);
+	it('главный экран: только расход и доход, под ними — одна широкая «Налаштування»', () => {
+		expect(MAIN_ROWS).toEqual([['expense', 'income'], ['settings']]);
 	});
 
-	it('экран «Команды»: все команды кнопками и путь назад', () => {
-		const shown = new Set(COMMAND_ROWS.flat());
-		for (const id of ids.filter((id) => id !== 'commands')) expect(shown, id).toContain(id);
-		expect(COMMAND_ROWS.at(-1)).toContain('main');
+	it('экран «Налаштування»: всё остальное кнопками и путь назад', () => {
+		const shown = new Set(SETTINGS_ROWS.flat());
+		for (const id of ids.filter((id) => !['expense', 'income', 'settings'].includes(id)))
+			expect(shown, id).toContain(id);
+		expect(SETTINGS_ROWS.at(-1)).toContain('main');
+		expect(SETTINGS_ROWS.every((row) => row.length <= 3)).toBe(true);
 	});
 
-	it('расход — красная кнопка, доход — зелёная, «відкласти» — обычная, назад — синяя', () => {
-		const first = mainKeyboard.keyboard[0];
-		expect(first).toEqual([
-			{ text: '− Витрата', style: 'danger' },
-			{ text: '+ Дохід', style: 'success' },
-			{ text: '🐷 Відкласти' }
+	it('расход — красная кнопка, доход — зелёная, «Налаштування» и назад — синие', () => {
+		expect(mainKeyboard.keyboard).toEqual([
+			[
+				{ text: '− Витрата', style: 'danger' },
+				{ text: '+ Дохід', style: 'success' }
+			],
+			[{ text: '≡ Налаштування', style: 'primary' }]
 		]);
-		expect(commandsKeyboard.keyboard.flat()).toContainEqual({ text: '‹ Назад', style: 'primary' });
+		expect(settingsKeyboard.keyboard.flat()).toContainEqual({ text: '‹ Назад', style: 'primary' });
 	});
 
 	it('клавиатуру можно свернуть стрелкой, после нажатия она не пропадает', () => {
-		for (const kb of [mainKeyboard, commandsKeyboard]) {
+		for (const kb of [mainKeyboard, settingsKeyboard]) {
 			// is_persistent: true прячет у Telegram стрелку «свернуть»
 			expect(kb.is_persistent).toBe(false);
 			expect(kb.one_time_keyboard).toBe(false);
@@ -71,7 +72,7 @@ describe('клавиатура внизу', () => {
 	});
 
 	it('клавиатура компактная, с подсказкой в поле ввода', () => {
-		for (const kb of [mainKeyboard, commandsKeyboard]) {
+		for (const kb of [mainKeyboard, settingsKeyboard]) {
 			expect(kb.resize_keyboard).toBe(true);
 			expect(kb.input_field_placeholder).toBe(INPUT_PLACEHOLDER);
 		}
@@ -124,6 +125,8 @@ describe('matchButton — какую кнопку нажали', () => {
 		['допомога', 'help'],
 		['команди', 'commands'],
 		['ще', 'commands'],
+		['налаштування', 'settings'],
+		['внести', 'deposit'],
 		['головне меню', 'main'],
 		// русские слова
 		['расход', 'expense'],
@@ -140,6 +143,8 @@ describe('matchButton — какую кнопку нажали', () => {
 		['команды', 'commands'],
 		['ещё', 'commands'],
 		['еще', 'commands'],
+		['настройки', 'settings'],
+		['пополнить', 'deposit'],
 		['меню', 'main'],
 		['назад', 'main'],
 		['help', 'help'],

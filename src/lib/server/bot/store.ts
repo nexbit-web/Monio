@@ -25,7 +25,11 @@ import {
 export type { Range };
 
 export type Kind = 'EXPENSE' | 'INCOME';
-export type TxType = 'EXPENSE' | 'INCOME' | 'TRANSFER';
+/** DEPOSIT — внесли деньги, которые просто есть: остаток растёт, но это не доход. */
+export type TxType = 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'DEPOSIT';
+
+/** У расхода и дохода есть категория; у перевода и внесения — нет. */
+export const hasCategory = (type: TxType): type is Kind => type === 'EXPENSE' || type === 'INCOME';
 export type AccountType = 'CARD' | 'CASH' | 'SAVINGS' | 'OTHER';
 
 export type Category = {
@@ -95,7 +99,8 @@ export type ReportKind = 'weekly' | 'monthly';
 
 export type NewTx = {
 	userId: string;
-	type: Kind;
+	/** DEPOSIT — без категории */
+	type: Kind | 'DEPOSIT';
 	amount: number;
 	occurredAt: Date;
 	accountId: string;

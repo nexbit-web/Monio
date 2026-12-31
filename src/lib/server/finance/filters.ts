@@ -22,7 +22,7 @@ export type TxFilters = {
 	q: string;
 };
 
-const TYPES: TxType[] = ['EXPENSE', 'INCOME', 'TRANSFER'];
+const TYPES: TxType[] = ['EXPENSE', 'INCOME', 'TRANSFER', 'DEPOSIT'];
 const SOURCES: TxSource[] = ['WEB', 'TELEGRAM', 'APPLE_PAY'];
 const ID = /^[a-z0-9]{10,40}$/;
 

@@ -251,6 +251,11 @@
 		icon. If it's gone completely, send the bot <Copy text="меню" /> (menu).
 	</p>
 	<p>
+		The main screen has only «− Витрата» (expense) and «+ Дохід» (income), with a wide «≡
+		Налаштування» (settings) below them. Everything else is there: reports, «Внести», «Відкласти»,
+		accounts, history, categories.
+	</p>
+	<p>
 		All commands are in the table: copy a command and send it to the bot, or press the same button
 		in the chat.
 	</p>
@@ -262,6 +267,16 @@
 				text: 'Record an expense: pick a category, then send the amount'
 			},
 			{ cmd: '/income', key: '+ Дохід', text: 'The same for income' },
+			{
+				cmd: '/settings',
+				key: '≡ Налаштування',
+				text: 'All the other buttons; «‹ Назад» goes back'
+			},
+			{
+				cmd: '/deposit',
+				key: '💰 Внести',
+				text: 'Money you simply have: «внести 5000» raises the account balance, but it is not income and stays out of reports'
+			},
 			{
 				cmd: '/today',
 				key: '📊 Сьогодні',
@@ -304,7 +319,7 @@
 				key: '🏷 Категорії',
 				text: 'Categories and the words the bot recognises them by'
 			},
-			{ cmd: '/commands', key: '📋 Команди', text: 'All commands as buttons' },
+			{ cmd: '/commands', key: '📋 Команди', text: 'List of all commands' },
 			{ cmd: '/menu', key: '‹ Назад', text: 'Bring back the main buttons' },
 			{ cmd: '/help', key: '❓ Допомога', text: 'A short help message in the chat' }
 		]}
@@ -612,9 +627,9 @@
 	<Steps>
 		<Step title="Arrived in another country">
 			<p>
-				Send the bot <Copy text="країна Польща" /> (or tap «🌍 Країна» in «Команди»), or pick the country
-				in <a href="/settings#country">Настройки</a>. The time zone switches to the local one by
-				itself.
+				Send the bot <Copy text="країна Польща" /> (or tap «🌍 Країна» in «≡ Налаштування»), or pick the
+				country in <a href="/settings#country">Настройки</a>. The time zone switches to the local
+				one by itself.
 			</p>
 		</Step>
 		<Step title="Record as usual">

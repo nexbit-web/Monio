@@ -13,7 +13,7 @@ import { percentChange } from './money.ts';
 export const HISTORY_WEEKS = 8;
 
 export type WeekTx = {
-	type: 'EXPENSE' | 'INCOME' | 'TRANSFER';
+	type: 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'DEPOSIT';
 	amount: number;
 	occurredAt: Date;
 	note: string | null;
@@ -121,7 +121,7 @@ export function summarizeWeek(
 	const past = new Map<string, { income: number; expense: number }>();
 	const pastByCat = new Map<string | null, number>();
 	for (const t of txs) {
-		if (inWeek(t) || t.type === 'TRANSFER') continue;
+		if (inWeek(t) || t.type === 'TRANSFER' || t.type === 'DEPOSIT') continue;
 		const k = weekOf(t);
 		if (!countedSet.has(k)) continue;
 		const w = past.get(k) ?? { income: 0, expense: 0 };
@@ -153,6 +153,8 @@ export function summarizeWeek(
 	const byDay = new Map<string, number>();
 	const food = { groceries: 0, eatingOut: 0, total: 0 };
 	for (const t of week) {
+		// внесение — не доход и не трата
+		if (t.type === 'DEPOSIT') continue;
 		if (t.type === 'INCOME') income += t.amount;
 		else if (t.type === 'TRANSFER') {
 			if (t.toAccount?.type === 'SAVINGS') toSavings += t.amount;
