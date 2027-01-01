@@ -6,11 +6,10 @@
  * Ключ — только на сервере (DEEPSEEK_API_KEY), в браузер не попадает.
  * Нет ключа — Помощник отвечает на готовые вопросы сам, без ИИ.
  */
-import { createHash } from 'node:crypto';
 import { env } from '$env/dynamic/private';
+import { aiConfigFrom, type AiConfig } from './ai-config.ts';
 
-export const DEFAULT_MODEL = 'deepseek-flash';
-const DEFAULT_BASE_URL = 'https://api.deepseek.com';
+export { DEFAULT_MODEL, anonymousId } from './ai-config.ts';
 /** Один запрос к ИИ дольше 25 с — считаем, что не ответил. */
 const TIMEOUT_MS = 25_000;
 
@@ -57,23 +56,20 @@ export function aiConfigured(): boolean {
 	return Boolean(env.DEEPSEEK_API_KEY?.trim());
 }
 
-/** Хэш id пользователя для DeepSeek: различать людей можно, узнать — нет. */
-export function anonymousId(userId: string): string {
-	return createHash('sha256').update(`fintrack:${userId}`).digest('hex').slice(0, 32);
-}
+/** Ключ, адрес и модель DeepSeek — общие для Помощника и чеков; нет ключа — null. */
+export const aiConfig = (): AiConfig | null => aiConfigFrom(env);
 
 export const deepseekChat: Chat = async (request, signal) => {
-	const key = env.DEEPSEEK_API_KEY?.trim();
-	if (!key) throw new AiError(0, 'DEEPSEEK_API_KEY не задан');
-	const base = (env.DEEPSEEK_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '');
+	const config = aiConfig();
+	if (!config) throw new AiError(0, 'DEEPSEEK_API_KEY не задан');
 
 	let res: Response;
 	try {
-		res = await fetch(`${base}/chat/completions`, {
+		res = await fetch(`${config.base}/chat/completions`, {
 			method: 'POST',
-			headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+			headers: { authorization: `Bearer ${config.key}`, 'content-type': 'application/json' },
 			body: JSON.stringify({
-				model: env.DEEPSEEK_MODEL?.trim() || DEFAULT_MODEL,
+				model: config.model,
 				messages: request.messages,
 				tools: request.tools,
 				tool_choice: request.tool_choice,

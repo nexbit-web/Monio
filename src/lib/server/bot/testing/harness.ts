@@ -10,7 +10,8 @@
  */
 import type { Transformer } from 'grammy';
 import type { Update, UserFromGetMe } from 'grammy/types';
-import { createBot, type VoiceOptions } from '../bot.ts';
+import { createBot, type ReceiptOptions, type VoiceOptions } from '../bot.ts';
+import type { Receipt, ReceiptReading } from '../../receipt/read.ts';
 import { DIM_EMOJI } from '../ui.ts';
 import { memoryStore } from './memory-store.ts';
 
@@ -136,7 +137,13 @@ export function fakeTelegram() {
 		if (method === 'editMessageText' || method === 'editMessageReplyMarkup')
 			result = message(Number(p.message_id ?? 0));
 		if (method === 'getFile')
-			result = { file_id: p.file_id, file_unique_id: 'u', file_path: `voice/${p.file_id}.oga` };
+			result = {
+				file_id: p.file_id,
+				file_unique_id: 'u',
+				file_path: String(p.file_id).startsWith('photo')
+					? `photos/${p.file_id}.jpg`
+					: `voice/${p.file_id}.oga`
+			};
 		return { ok: true, result } as never;
 	};
 
@@ -283,19 +290,115 @@ export function fakeVoice() {
 	};
 }
 
+type PhotoSize = { file_id: string; width: number; height: number; file_size?: number };
+
+/** Фото: Telegram шлёт несколько размеров, от маленького к большому; caption — подпись. */
+export function photoUpdate({
+	from = TG_ID,
+	caption,
+	sizes
+}: { from?: number; caption?: string; sizes?: PhotoSize[] } = {}): Update {
+	const photo = sizes ?? [
+		{ file_id: 'photo1-small', width: 90, height: 160, file_size: 2_000 },
+		{ file_id: 'photo1', width: 720, height: 1280, file_size: 150_000 }
+	];
+	return {
+		update_id: ++updateId,
+		message: {
+			message_id: ++updateId,
+			date: nowSec(),
+			chat: privateChat(from),
+			from: person(from),
+			photo: photo.map((p) => ({ file_unique_id: `u-${p.file_id}`, ...p })),
+			...(caption && { caption })
+		}
+	} as Update;
+}
+
+/** Файл (не фото): mime — его тип. */
+export function documentUpdate({ from = TG_ID, mime = 'image/jpeg' } = {}): Update {
+	return {
+		update_id: ++updateId,
+		message: {
+			message_id: ++updateId,
+			date: nowSec(),
+			chat: privateChat(from),
+			from: person(from),
+			document: { file_id: 'doc1', file_unique_id: 'u-doc1', mime_type: mime, file_size: 900_000 }
+		}
+	} as Update;
+}
+
+/**
+ * Крошечный «JPEG» с EXIF: начало файла, APP1 «ExifGP» (будто координаты),
+ * начало сжатых данных, данные, конец. Бот должен отдать ИИ его без APP1.
+ */
+export const FAKE_JPEG = new Uint8Array([
+	0xff, 0xd8, 0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x47, 0x50, 0xff, 0xda, 0x00, 0x04,
+	0x01, 0x02, 0x11, 0x22, 0xff, 0xd9
+]);
+export const FAKE_JPEG_CLEAN = new Uint8Array([
+	0xff, 0xd8, 0xff, 0xda, 0x00, 0x04, 0x01, 0x02, 0x11, 0x22, 0xff, 0xd9
+]);
+
+/** Прочитанный чек: по умолчанию — 12,50 в валюте не указанной, без даты и категории. */
+export const readOk = (receipt: Partial<Receipt> = {}): ReceiptReading => ({
+	ok: true,
+	receipt: { amount: 1250, currency: null, date: null, merchant: null, category: null, ...receipt }
+});
+
+/**
+ * Поддельное чтение чеков: `next` — что «прочитать» в следующем фото (ответ
+ * или ошибка). Запоминает, что скачали и что отдали ИИ.
+ */
+export function fakeReceipt() {
+	const reads: {
+		jpeg: Uint8Array;
+		hints: { categories: string[]; today: string; userId: string };
+	}[] = [];
+	const downloads: { path: string; max: number }[] = [];
+	let next: ReceiptReading | Error = readOk();
+	let file: Uint8Array = FAKE_JPEG;
+	const options: ReceiptOptions = {
+		download: async (path, max) => {
+			downloads.push({ path, max });
+			return file;
+		},
+		read: async (jpeg, hints) => {
+			reads.push({ jpeg, hints });
+			if (next instanceof Error) throw next;
+			return next;
+		}
+	};
+	return {
+		options,
+		reads,
+		downloads,
+		next(reading: ReceiptReading | Error) {
+			next = reading;
+		},
+		/** что «скачается» вместо фото */
+		file(bytes: Uint8Array) {
+			file = bytes;
+		}
+	};
+}
+
 /**
  * Бот с привязанным пользователем (стартовые категории и счета: Карта —
  * основной, Наличные), поддельным Telegram и поддельным распознаванием голоса.
  */
-export function setup({ linked = true, voice = true } = {}) {
+export function setup({ linked = true, voice = true, receipt = true } = {}) {
 	const mem = memoryStore();
 	const userId = mem.addUser();
 	if (linked) mem.linkTelegram(userId, BigInt(TG_ID));
 
 	const asr = fakeVoice();
+	const ocr = fakeReceipt();
 	const bot = createBot('123:TEST', mem.store, {
 		botInfo: BOT_INFO,
-		...(voice && { voice: asr.options })
+		...(voice && { voice: asr.options }),
+		...(receipt && { receipt: ocr.options })
 	});
 	const tg = fakeTelegram();
 	bot.api.config.use(tg.transformer);
@@ -314,6 +417,15 @@ export function setup({ linked = true, voice = true } = {}) {
 		say: (said: string | Error, opts?: Parameters<typeof voiceUpdate>[0]) => {
 			asr.said(said);
 			return bot.handleUpdate(voiceUpdate(opts));
+		},
+		ocr,
+		/** фото чека, в котором «прочитано» reading */
+		photo: (
+			reading: ReceiptReading | Error = readOk(),
+			opts?: Parameters<typeof photoUpdate>[0]
+		) => {
+			ocr.next(reading);
+			return bot.handleUpdate(photoUpdate(opts));
 		},
 		cat: (name: string, kind?: 'EXPENSE' | 'INCOME') => mem.category(userId, name, kind),
 		acc: (name: string) => mem.account(userId, name),

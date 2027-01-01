@@ -13,6 +13,8 @@ import { createDb } from '../src/lib/server/db-client.ts';
 import { createBot } from '../src/lib/server/bot/bot.ts';
 import { syncProfile } from '../src/lib/server/bot/profile.ts';
 import { prismaStore } from '../src/lib/server/bot/store.ts';
+import { aiConfigFrom, anonymousId } from '../src/lib/server/assistant/ai-config.ts';
+import { readReceipt } from '../src/lib/server/receipt/read.ts';
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const databaseUrl = process.env.DATABASE_URL;
@@ -26,11 +28,19 @@ if (!databaseUrl) {
 }
 
 const db = createDb(databaseUrl);
+// фото чеков — только с ключом DeepSeek; наружу уходит хэш id человека, не сам id
+const ai = aiConfigFrom(process.env);
 const bot = createBot(token, prismaStore(db), {
 	voice: {
 		transcribe: async (ogg, hints) =>
 			(await import('../src/lib/server/voice/index.ts')).recognizeVoice(ogg, hints)
-	}
+	},
+	...(ai && {
+		receipt: {
+			read: (jpeg, { userId, ...hints }) =>
+				readReceipt(ai, jpeg, { ...hints, user: anonymousId(userId) })
+		}
+	})
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

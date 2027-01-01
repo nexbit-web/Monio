@@ -35,10 +35,14 @@ import {
 	isCountry,
 	ledgerOf,
 	countryName,
+	currencyName,
 	timezoneOf,
 	type Ledger
 } from '../../countries.ts';
-import { MAX_AMOUNT } from '../../money.ts';
+import { MAX_AMOUNT, formatMoney } from '../../money.ts';
+import { createLimiter } from '../rate-limit.ts';
+import { stripJpegMetadata } from '../receipt/jpeg.ts';
+import type { ReceiptReading } from '../receipt/read.ts';
 import {
 	FAILED,
 	HELP,
@@ -106,7 +110,25 @@ export type BotOptions = {
 	botInfo?: UserFromGetMe;
 	/** голосовые сообщения; без этого бот отвечает, что понимает только текст */
 	voice?: VoiceOptions;
+	/** фото чеков; без этого бот просит написать сумму текстом */
+	receipt?: ReceiptOptions;
 };
+
+export type ReceiptOptions = {
+	/** JPEG без метаданных → что на чеке; userId — чей чек (наружу уходит только хэш) */
+	read: (
+		jpeg: Uint8Array,
+		hints: { categories: string[]; today: string; userId: string }
+	) => Promise<ReceiptReading>;
+	/** файл Telegram по file_path, не больше maxBytes; по умолчанию — с api.telegram.org */
+	download?: (filePath: string, maxBytes: number) => Promise<Uint8Array>;
+};
+
+/** Фото больше — не качаем: сжатое Telegram фото чека весит сотни КБ. */
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+/** Столько чеков за минуту и за сутки на человека: каждый — запрос к платному ИИ. */
+export const RECEIPTS_PER_MINUTE = 5;
+export const RECEIPTS_PER_DAY = 50;
 
 export type VoiceOptions = {
 	/** OGG/Opus голосового → текст; hints — названия категорий и счетов человека */
@@ -435,6 +457,119 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 			await record(ctx, toEntryText(heard), heard);
 		});
 
+	// ── Фото чеков ──────────────────────────────────────────────────────
+	//
+	// Чек читает ИИ (receipt/read.ts). Здесь — всё, что до и после: только
+	// привязанные люди в личке (проверено выше), не чаще RECEIPTS_PER_MINUTE /
+	// RECEIPTS_PER_DAY, фото не больше MAX_PHOTO_BYTES, только JPEG и без
+	// метаданных (координаты съёмки наружу не уходят). Фото живёт только в
+	// памяти на время запроса: не сохраняется и не пишется в лог. Записали
+	// расход — бот удаляет фото и из чата Telegram.
+
+	const receipt = options.receipt;
+	const receiptsPerMinute = createLimiter({ max: RECEIPTS_PER_MINUTE, windowMs: 60_000 });
+	const receiptsPerDay = createLimiter({ max: RECEIPTS_PER_DAY, windowMs: DAY_MS });
+	const downloadPhoto = receipt?.download ?? ((path, max) => fetchTelegramFile(token, path, max));
+
+	bot.on('message:photo', async (ctx) => {
+		if (!receipt) {
+			await ctx.reply(T.receiptOff, { parse_mode: 'HTML', reply_markup: mainKeyboard });
+			return;
+		}
+		const { userId, tz, country } = me(ctx);
+		const wait = Math.max(receiptsPerMinute.blockedFor(userId), receiptsPerDay.blockedFor(userId));
+		if (wait) {
+			await ctx.reply(T.receiptTooMany(waitUk(wait)));
+			return;
+		}
+		// самое крупное из вариантов, что Telegram прислал, — но не больше предела
+		const size = ctx.message.photo
+			.filter((p) => (p.file_size ?? 0) <= MAX_PHOTO_BYTES)
+			.sort((a, b) => b.width * b.height - a.width * a.height)[0];
+		if (!size) {
+			await ctx.reply(T.receiptTooBig);
+			return;
+		}
+		// фото — новое действие: правку старой записи, которую ждали, отменяем
+		if (pendingEdit(ctx)) await clearPending(ctx);
+		// считаем каждую попытку: запрос к ИИ платный, даже если чек не прочитался
+		receiptsPerMinute.hit(userId);
+		receiptsPerDay.hit(userId);
+
+		const today = dayKeyOf(new Date(), tz);
+		const stop = keepTyping(ctx);
+		let reading: ReceiptReading;
+		try {
+			const [file, categories] = await Promise.all([
+				ctx.api.getFile(size.file_id),
+				store.categories(userId)
+			]);
+			if (!file.file_path) throw new Error('Telegram не дал file_path');
+			if ((file.file_size ?? 0) > MAX_PHOTO_BYTES) throw new Error('фото больше предела');
+			const jpeg = stripJpegMetadata(await downloadPhoto(file.file_path, MAX_PHOTO_BYTES));
+			if (!jpeg) {
+				await ctx.reply(T.receiptBadImage);
+				return;
+			}
+			reading = await receipt.read(jpeg, {
+				categories: categories.filter((c) => c.kind === 'EXPENSE').map((c) => c.name),
+				today,
+				userId
+			});
+		} catch (err) {
+			// только текст ошибки: ни фото, ни ответа ИИ, ни адреса файла с токеном
+			console.error('[bot] чек не прочитан:', err instanceof Error ? err.message : err);
+			await ctx.reply(T.receiptFailed, { reply_markup: mainKeyboard });
+			return;
+		} finally {
+			stop();
+		}
+
+		if (!reading.ok) {
+			const text = reading.problem === 'not_receipt' ? T.receiptNotReceipt : T.receiptNoTotal;
+			await ctx.reply(text, { parse_mode: 'HTML' });
+			return;
+		}
+		const found = reading.receipt;
+		const ledger = here(ctx);
+		if (found.currency && found.currency !== ledger.currency) {
+			await ctx.reply(
+				T.receiptOtherCurrency(
+					formatMoney(found.amount, { code: found.currency }),
+					currencyName(found.currency, 'uk'),
+					`${flag(country)} ${countryName(country, 'uk')}, ${currencyName(ledger.currency, 'uk')}`
+				),
+				{ parse_mode: 'HTML' }
+			);
+			return;
+		}
+
+		// дата с чека (уже проверена: не в будущем и не старше месяца), время — сообщения
+		const daysAgo = found.date
+			? Math.round((Date.parse(today) - Date.parse(found.date)) / DAY_MS)
+			: 0;
+		const saved = await saveEntry(ctx, {
+			amount: found.amount,
+			sign: '-',
+			note: (ctx.message.caption ?? '').slice(0, MAX_NOTE),
+			occurredAt: new Date(ctx.message.date * 1000 - daysAgo * DAY_MS),
+			receipt: { merchant: found.merchant, category: found.category }
+		});
+		// расход записан и карточка уже в чате — фото чека (с хвостом номера карты)
+		// убираем из переписки. Не записали — фото остаётся: переснять или вписать текстом.
+		// Бот в личке может удалить входящее сообщение младше 48 часов; не вышло — не беда.
+		if (saved)
+			await ctx.deleteMessage().catch((err: Error) => {
+				console.error('[bot] фото чека не удалено:', err.message);
+			});
+	});
+
+	// картинка, отправленная файлом: EXIF в ней цел, а размер — до 20 МБ; просим фото
+	bot.on('message:document', async (ctx, next) => {
+		if (!ctx.message.document.mime_type?.startsWith('image/')) return next();
+		await ctx.reply(receipt ? T.receiptAsPhoto : T.receiptOff, { parse_mode: 'HTML' });
+	});
+
 	// ── Страна, где сейчас ведётся учёт ─────────────────────────────────
 
 	/** Кнопки стран: частые, кроме текущей, — по две в ряд. */
@@ -504,6 +639,35 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		if (deposit || pendingCategoryId(ctx) === DEPOSIT_PENDING)
 			return recordDeposit(ctx, entry.amount, deposit?.note ?? entry.note, occurredAt, heard);
 
+		await saveEntry(ctx, {
+			amount: entry.amount,
+			sign: entry.sign,
+			note: entry.note,
+			occurredAt,
+			heard
+		});
+	}
+
+	type NewEntry = {
+		amount: number;
+		/** «+» — доход, «−» — расход, null — решит категория */
+		sign: '+' | '-' | null;
+		/** слова после суммы (или подпись к фото): описание и, может быть, счёт */
+		note: string;
+		occurredAt: Date;
+		/** из голосового — что бот услышал */
+		heard?: string;
+		/** с фото чека: магазин и категория, которую предложил ИИ (уже из списка человека) */
+		receipt?: { merchant: string | null; category: string | null };
+	};
+
+	/**
+	 * Доход или расход: счёт и категория по словам, запись, карточка с кнопками.
+	 * false — не записано (нет ни одного счёта).
+	 */
+	async function saveEntry(ctx: BotContext, entry: NewEntry): Promise<boolean> {
+		const { userId, tz, telegramId } = me(ctx);
+		const { occurredAt, heard, receipt } = entry;
 		const month = monthKeyOf(occurredAt, tz);
 		const [categories, accounts, spent] = await Promise.all([
 			store.categories(userId),
@@ -512,25 +676,31 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		]);
 		if (accounts.length === 0) {
 			await ctx.reply(NO_ACCOUNTS, { reply_markup: mainKeyboard });
-			return;
+			return false;
 		}
 
 		const named = extractAccount(entry.note, accounts);
 		const note = named.note;
 		const account = named.account ?? accounts.find((a) => a.isDefault) ?? accounts[0];
+		const expense = categories.filter((c) => c.kind === 'EXPENSE');
+		const income = categories.filter((c) => c.kind === 'INCOME');
 
 		const pending = pendingCategoryId(ctx);
 		let category = pending ? (categories.find((c) => c.id === pending) ?? null) : null;
-		if (!category && note) {
-			const expense = categories.filter((c) => c.kind === 'EXPENSE');
-			const income = categories.filter((c) => c.kind === 'INCOME');
-			if (entry.sign === '+') category = matchCategory(note, income);
-			else if (entry.sign === '-') category = matchCategory(note, expense);
+		// чек — всегда расход: категорию дохода, выбранную раньше кнопкой, не берём
+		if (receipt && category?.kind !== 'EXPENSE') category = null;
+		if (!category && receipt?.category)
+			category = expense.find((c) => c.name === receipt.category) ?? null;
+		// по чему узнавать категорию: слова человека, а у чека без подписи — магазин
+		const about = note || receipt?.merchant || '';
+		if (!category && about) {
+			if (entry.sign === '+') category = matchCategory(about, income);
+			else if (entry.sign === '-') category = matchCategory(about, expense);
 			else {
 				// без знака — что сильнее: «зарплата 30000» — доход, «яблоки 45» — расход,
 				// «продал куртку 2000» — доход (слово «продал» сильнее товара «куртка»)
-				const spent = bestMatch(note, expense);
-				const earned = bestMatch(note, income);
+				const spent = bestMatch(about, expense);
+				const earned = bestMatch(about, income);
 				category = earned.score > spent.score ? earned.category : spent.category;
 			}
 		}
@@ -538,7 +708,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 		// «продукти атб» в «Продуктах» → описание «атб»: название категории и так видно рядом;
 		// из голосового — ещё и место в конец: «в АТБ хліб» → «хліб в АТБ»
 		const tidy = tidyNote(category ? dropNameWords(note, category.name) : note);
-		const cleanNote = heard ? placeLast(tidy) : tidy;
+		const cleanNote = (heard ? placeLast(tidy) : tidy) || receipt?.merchant || '';
 
 		const [tx] = await Promise.all([
 			store.createTx({
@@ -548,7 +718,7 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 				occurredAt,
 				accountId: account.id,
 				categoryId: category?.id ?? null,
-				note: cleanNote || null,
+				note: cleanNote.slice(0, MAX_NOTE) || null,
 				ledger: here(ctx)
 			}),
 			me(ctx).pendingCategoryId ? store.setPending(telegramId, null) : null
@@ -558,12 +728,14 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 			tx.category && tx.type === 'EXPENSE'
 				? { spent: (spent.get(tx.category.id) ?? 0) + tx.amount, monthKey: month, heard }
 				: { heard };
-		if (!tx.category) extra.ask = { hint: learnableWord(note, categories), change: false };
+		if (receipt) extra.receipt = true;
+		if (!tx.category) extra.ask = { hint: learnableWord(about, categories), change: false };
 
 		await ctx.reply(cardText(tx, tz, extra), {
 			parse_mode: 'HTML',
 			reply_markup: cardKeyboard(tx, categories)
 		});
+		return true;
 	}
 
 	// ── Отложить: перевод на «Накопления» ───────────────────────────────
@@ -1263,6 +1435,61 @@ export function createBot(token: string, db: BotStore, options: BotOptions = {})
 }
 
 // ── Помощники ───────────────────────────────────────────────────────────
+
+/** Скачивание файла из Telegram дольше — бросаем: вебхуку нужно ответить за 25 с. */
+const DOWNLOAD_TIMEOUT_MS = 8_000;
+
+/**
+ * Файл из Telegram по file_path — не больше maxBytes, даже если сервер
+ * соврал о размере. В адресе — токен бота, поэтому в ошибки он не попадает.
+ */
+export async function fetchTelegramFile(
+	token: string,
+	filePath: string,
+	maxBytes: number
+): Promise<Uint8Array> {
+	// file_path приходит от Telegram, но проверим: только путь внутри хранилища файлов
+	if (!/^[\w\-./]{1,256}$/.test(filePath) || filePath.includes('..'))
+		throw new Error('странный file_path');
+	const res = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`, {
+		signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
+	}).catch((err: Error) => {
+		throw new Error(`файл не скачан: ${err.name}`);
+	});
+	if (!res.ok || !res.body) throw new Error(`файл не скачан: HTTP ${res.status}`);
+	if (Number(res.headers.get('content-length') ?? 0) > maxBytes) {
+		await res.body.cancel();
+		throw new Error('файл больше предела');
+	}
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	const reader = res.body.getReader();
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.length;
+		if (size > maxBytes) {
+			await reader.cancel();
+			throw new Error('файл больше предела');
+		}
+		chunks.push(value);
+	}
+	const out = new Uint8Array(size);
+	let at = 0;
+	for (const c of chunks) {
+		out.set(c, at);
+		at += c.length;
+	}
+	return out;
+}
+
+/** «за 40 с» / «за 14 хв» */
+function waitUk(ms: number): string {
+	const sec = Math.ceil(ms / 1000);
+	if (sec < 60) return `за ${sec} с`;
+	const min = Math.ceil(sec / 60);
+	return min < 60 ? `за ${min} хв` : `за ${Math.ceil(min / 60)} год`;
+}
 
 /** Telegram ругается, если отредактировать сообщение тем же самым текстом, — это не ошибка. */
 function ignoreNotModified(err: unknown) {

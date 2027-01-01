@@ -4,8 +4,10 @@ import type { Config } from '@sveltejs/adapter-vercel';
 import { webhookCallback } from 'grammy';
 import { env } from '$env/dynamic/private';
 import { db } from '$lib/server/db';
-import { createBot, type VoiceOptions } from '$lib/server/bot/bot';
+import { createBot, type ReceiptOptions, type VoiceOptions } from '$lib/server/bot/bot';
 import { prismaStore } from '$lib/server/bot/store';
+import { aiConfig, anonymousId } from '$lib/server/assistant/deepseek';
+import { readReceipt } from '$lib/server/receipt/read';
 import type { RequestHandler } from './$types';
 
 /**
@@ -19,6 +21,18 @@ import type { RequestHandler } from './$types';
  */
 const voice: VoiceOptions = {
 	transcribe: async (ogg, hints) => (await import('$lib/server/voice')).recognizeVoice(ogg, hints)
+};
+
+/**
+ * Фото чеков читает DeepSeek — тот же ключ, что у Помощника. Наружу уходит
+ * только хэш id человека. Нет ключа — бот просит написать сумму текстом.
+ */
+const receipt: ReceiptOptions = {
+	read: (jpeg, { userId, ...hints }) => {
+		const config = aiConfig();
+		if (!config) throw new Error('DEEPSEEK_API_KEY не задан');
+		return readReceipt(config, jpeg, { ...hints, user: anonymousId(userId) });
+	}
 };
 
 /**
@@ -67,7 +81,8 @@ export const POST: RequestHandler = async ({ request }) => {
 	if (typeof update?.update_id !== 'number') error(400, 'Bad update');
 	if (!firstTime(update.update_id)) return new Response('ok');
 
-	handle ??= webhookCallback(createBot(token, prismaStore(db), { voice }), 'sveltekit', {
+	const options = { voice, ...(aiConfig() && { receipt }) };
+	handle ??= webhookCallback(createBot(token, prismaStore(db), options), 'sveltekit', {
 		secretToken,
 		timeoutMilliseconds: 25_000
 	});

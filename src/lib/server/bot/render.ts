@@ -81,6 +81,8 @@ export type CardExtra = {
 	heard?: string;
 	/** оплата Apple Pay — строкой над карточкой */
 	applePay?: boolean;
+	/** запись с фото чека — строкой над карточкой */
+	receipt?: boolean;
 };
 
 /** «🎙 «Купив продукти на 250 гривень»» — что бот услышал в голосовом. */
@@ -88,6 +90,9 @@ export const heardLine = (heard: string) => `🎙 <i>«${esc(heard)}»</i>`;
 
 /** Над карточкой оплаты телефоном. */
 export const APPLE_PAY_LINE = '📲 <i>Оплата Apple Pay</i>';
+
+/** Над карточкой записи с фото чека. */
+export const RECEIPT_LINE = '🧾 <i>З фото чека</i>';
 
 export function cardText(tx: Tx, tz: string, extra: CardExtra = {}): string {
 	const unsorted = hasCategory(tx.type) && !tx.category;
@@ -99,6 +104,7 @@ export function cardText(tx: Tx, tz: string, extra: CardExtra = {}): string {
 	const lines = [head, `${iconed(tx.account)} · ${formatWhen(tx.occurredAt, tz)}`];
 	if (extra.heard) lines.unshift(heardLine(extra.heard), '');
 	if (extra.applePay) lines.unshift(APPLE_PAY_LINE, '');
+	if (extra.receipt) lines.unshift(RECEIPT_LINE, '');
 	if (tx.note) lines.push(`📝 ${esc(tx.note)}`);
 
 	const category = tx.category;
@@ -390,6 +396,8 @@ export const HELP = [
 	'',
 	"🎙 Або надішли голосове — своїми словами: «був в АТБ, купив хліб і молоко, сто двадцять», «вчора таксі сто вісімдесят», «отримав п'ять тисяч за проект». Сам знайду суму й категорію, в описі залишу головне. Розпізнаю на сервері FinTrack, запис нікуди не передаю.",
 	'',
+	'🧾 Або надішли фото чека — знайду підсумкову суму, магазин і дату й запишу витрату. Чек може бути будь-якою мовою. Рахунок можна вказати в підписі до фото: <code>готівка</code>. Фото читає ШІ DeepSeek; FinTrack його не зберігає, номер картки з чека не записує, а після запису прибирає фото з чату.',
+	'',
 	"Тільки сума — <code>250</code> — і категорію обереш кнопкою. Не впізнав слово — обери категорію, і я його запам'ятаю.",
 	'Можна писати українською або російською.',
 	'',
@@ -464,7 +472,7 @@ export const NO_AMOUNT = `🤔 Не знайшов суму. Напиши, на�
 export const NO_ACCOUNTS = '💳 Немає жодного активного рахунку — створи його в FinTrack → Счета.';
 
 export const ONLY_TEXT =
-	'Я розумію текст і голосові: напиши або скажи суму й на що, наприклад <code>250 продукти</code>';
+	'Я розумію текст, голосові й фото чеків: напиши або скажи суму й на що, наприклад <code>250 продукти</code>';
 
 export const UNKNOWN_COMMAND = `🤔 Не знаю такої команди. Усі команди — кнопка «${settings.label}».`;
 
@@ -479,6 +487,17 @@ export const T = {
 	voiceFailed: '⚠️ Не вдалося розпізнати голосове — спробуй ще раз або напиши текстом.',
 	voiceNoAmount: (heard: string) =>
 		`${heardLine(heard)}\n\n🤔 Не почув суми. Скажи, наприклад: «кава шістдесят п'ять» або «таксі сто вісімдесят».`,
+	receiptOff: '🧾 Фото чеків зараз не розпізнаю — напиши суму текстом: <code>250 продукти</code>',
+	receiptAsPhoto: '🧾 Надішли чек як фото, а не файлом — тоді я його прочитаю.',
+	receiptTooBig: '🧾 Фото завелике — надішли його звичайним фото, не файлом.',
+	receiptTooMany: (wait: string) => `🧾 Забагато фото поспіль — спробуй ${wait}.`,
+	receiptBadImage: '🧾 Не вдалося відкрити фото — надішли його ще раз.',
+	receiptFailed: '⚠️ Не вдалося прочитати чек — спробуй ще раз або напиши суму текстом.',
+	receiptNotReceipt: '🧾 Не схоже на чек. Сфотографуй чек цілком, щоб було видно підсумкову суму.',
+	receiptNoTotal:
+		'🧾 Не розгледів підсумкову суму. Сфотографуй ближче й рівніше або напиши суму текстом: <code>250 продукти</code>',
+	receiptOtherCurrency: (total: string, currency: string, here: string) =>
+		`🧾 На чеку <b>${total}</b> — ${esc(currency)}, а облік зараз ведеться в іншій валюті: ${here}.\nЗміни країну кнопкою «${ACTIONS.country.label}» й надішли фото ще раз — або запиши суму текстом.`,
 	cancel: '✕ Скасувати',
 	cancelled: 'Скасовано',
 	otherCategory: '‹ Інша категорія',
