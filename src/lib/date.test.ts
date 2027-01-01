@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	dayHeading,
+	shortDayTime,
 	dayKeyOf,
 	dayRange,
 	fromLocalInput,
@@ -52,5 +54,23 @@ describe('часовой пояс', () => {
 			'2027-01'
 		]);
 		expect(monthKeyOf(new Date('2026-10-31T22:30:00Z'), KYIV)).toBe('2026-11');
+	});
+});
+
+describe('подписи дней в таблице операций', () => {
+	const now = new Date();
+	const year = Number(dayKeyOf(now, KYIV).slice(0, 4));
+
+	it('дата и время подряд: «31 дек, 12:09», май — «мая», год — только не текущий', () => {
+		expect(shortDayTime(zonedToUtc(year, 12, 31, 12, 9, KYIV), KYIV)).toBe('31\u00a0дек, 12:09');
+		expect(shortDayTime(zonedToUtc(year, 5, 9, 8, 5, KYIV), KYIV)).toBe('9\u00a0мая, 08:05');
+		expect(shortDayTime(zonedToUtc(2019, 12, 20, 19, 45, KYIV), KYIV)).toBe(
+			'20\u00a0дек\u00a02019, 19:45'
+		);
+	});
+
+	it('год у дня — только когда просят и он не текущий', () => {
+		expect(dayHeading('2019-12-25', KYIV)).toBe('Среда, 25\u00a0декабря 2019');
+		expect(dayHeading('2019-12-25', KYIV, false)).toBe('Среда, 25\u00a0декабря');
 	});
 });

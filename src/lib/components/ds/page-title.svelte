@@ -2,7 +2,9 @@
 	/**
 	 * Хедер страницы: слева
 	 * название 17 px, в центре — управление страницей (месяц или период),
-	 * справа — Помощник (кружок 28 px, на телефоне 36; зона нажатия 44).
+	 * справа — Помощник (белая капсула с тенью-обводкой, как «Фильтр» в
+	 * «Операциях»: кружок 28 px, на телефоне 36; зона нажатия 44; открыт —
+	 * серая заливка).
 	 * Высота 44 px, закреплён сверху при прокрутке; фон — цвет страницы на 88 %
 	 * с размытием, линии и тени снизу нет, в том числе при прокрутке.
 	 *
@@ -42,9 +44,9 @@
 	{#if assistant}
 		<button
 			type="button"
-			class="relative grid size-7 place-items-center justify-self-end rounded-full transition-[filter,transform,background-color,color] duration-150 outline-none select-none after:absolute after:-inset-2 hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-95 max-sm:size-9 max-sm:after:-inset-1 @max-[640px]/page:col-start-2 @max-[640px]/page:row-start-1 dark:hover:brightness-125 {assistant.open
-				? 'bg-foreground text-background'
-				: 'bg-fill text-foreground'}"
+			class="relative grid size-7 place-items-center justify-self-end rounded-full text-foreground shadow-pill transition-[transform,background-color] duration-150 outline-none select-none after:absolute after:-inset-2 hover:bg-pill-on focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-95 max-sm:size-9 max-sm:after:-inset-1 @max-[640px]/page:col-start-2 @max-[640px]/page:row-start-1 {assistant.open
+				? 'bg-pill-on'
+				: 'bg-pill'}"
 			aria-label="Помощник"
 			title="Помощник"
 			aria-expanded={assistant.open}

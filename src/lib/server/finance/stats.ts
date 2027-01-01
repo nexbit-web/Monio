@@ -77,35 +77,6 @@ export async function totalsByCategory(
 	return new Map(rows.map((r) => [r.categoryId, r._sum.amount ?? 0]));
 }
 
-/** «2026-11» → { income, expense } по месяцам в часовом поясе пользователя. */
-export async function totalsByMonth(
-	db: PrismaClient,
-	userId: string,
-	tz: string,
-	range: Range,
-	ledger: Ledger
-): Promise<Map<string, { income: number; expense: number }>> {
-	const rows = await db.$queryRaw<{ month: string; type: string; total: number }[]>`
-		SELECT to_char("occurredAt" AT TIME ZONE ${tz}, 'YYYY-MM') AS month,
-		       "type"::text AS type,
-		       SUM("amount")::float8 AS total
-		FROM "Transaction"
-		WHERE "userId" = ${userId}
-		  AND "country" = ${ledger.country} AND "currency" = ${ledger.currency}
-		  AND "occurredAt" >= ${range.start} AND "occurredAt" < ${range.end}
-		  AND "type" IN ('INCOME', 'EXPENSE')
-		GROUP BY 1, 2`;
-
-	const out = new Map<string, { income: number; expense: number }>();
-	for (const r of rows) {
-		const cell = out.get(r.month) ?? { income: 0, expense: 0 };
-		if (r.type === 'INCOME') cell.income = Number(r.total);
-		else cell.expense = Number(r.total);
-		out.set(r.month, cell);
-	}
-	return out;
-}
-
 /** «2026-12-23» → { income, expense } по дням в часовом поясе пользователя (Аналитика по датам). */
 export async function totalsByDayKey(
 	db: PrismaClient,
@@ -166,26 +137,47 @@ export async function depositsTotal(
 	return row._sum.amount ?? 0;
 }
 
-/** Сводная таблица «категория × месяц»: `${categoryId}|${month}` → сумма. */
-export async function totalsByCategoryMonth(
+/**
+ * Категории для «Аналитики» одним запросом: доходы и расходы по категориям
+ * и месяцам (в часовом поясе пользователя) — сумма и число операций.
+ * Переводы и внесения не считаются; операции архивных счетов — считаются.
+ */
+export async function categoryCells(
 	db: PrismaClient,
 	userId: string,
 	tz: string,
 	range: Range,
-	kind: CategoryKind,
 	ledger: Ledger
-): Promise<{ categoryId: string | null; month: string; total: number }[]> {
-	const rows = await db.$queryRaw<{ categoryId: string | null; month: string; total: number }[]>`
+): Promise<
+	{
+		categoryId: string | null;
+		type: 'INCOME' | 'EXPENSE';
+		month: string;
+		total: number;
+		count: number;
+	}[]
+> {
+	const rows = await db.$queryRaw<
+		{ categoryId: string | null; type: string; month: string; total: number; count: number }[]
+	>`
 		SELECT "categoryId",
+		       "type"::text AS type,
 		       to_char("occurredAt" AT TIME ZONE ${tz}, 'YYYY-MM') AS month,
-		       SUM("amount")::float8 AS total
+		       SUM("amount")::float8 AS total,
+		       COUNT(*)::int AS count
 		FROM "Transaction"
 		WHERE "userId" = ${userId}
 		  AND "country" = ${ledger.country} AND "currency" = ${ledger.currency}
 		  AND "occurredAt" >= ${range.start} AND "occurredAt" < ${range.end}
-		  AND "type" = CAST(${kind} AS "TxType")
-		GROUP BY 1, 2`;
-	return rows.map((r) => ({ ...r, total: Number(r.total) }));
+		  AND "type" IN ('INCOME', 'EXPENSE')
+		GROUP BY 1, 2, 3`;
+	return rows.map((r) => ({
+		categoryId: r.categoryId,
+		type: r.type === 'INCOME' ? 'INCOME' : 'EXPENSE',
+		month: r.month,
+		total: Number(r.total),
+		count: Number(r.count)
+	}));
 }
 
 /** Доходы и расходы по месяцам и категориям одним запросом — для наставника. */

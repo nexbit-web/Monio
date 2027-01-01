@@ -348,8 +348,23 @@ export function formatTime(date: Date, tz: string): string {
 	return `${pad(p.hour)}:${pad(p.minute)}`;
 }
 
-/** Заголовок дня в ленте: «Сегодня», «Вчера», «Понедельник, 3 ноября». */
-export function dayHeading(key: string, tz: string): string {
+/**
+ * «31 дек, 12:09» — когда операции идут подряд, без заголовков дней
+ * (таблица, отсортированная по сумме). Год — только если не текущий.
+ */
+export function shortDayTime(date: Date, tz: string): string {
+	const p = zonedParts(date, tz);
+	const nowYear = zonedParts(new Date(), tz).year;
+	const month = p.month === 5 ? 'мая' : MONTHS_SHORT[p.month - 1];
+	return `${p.day}\u00a0${month}${p.year !== nowYear ? `\u00a0${p.year}` : ''}, ${pad(p.hour)}:${pad(p.minute)}`;
+}
+
+/**
+ * Заголовок дня в ленте: «Сегодня», «Вчера», «Понедельник, 3 ноября».
+ * Год — если не текущий и `withYear`: в списке за месяц он уже виден в
+ * листалке месяцев, и у дней его не пишем.
+ */
+export function dayHeading(key: string, tz: string, withYear = true): string {
 	const today = dayKeyOf(new Date(), tz);
 	if (key === today) return 'Сегодня';
 	if (key === addDaysToKey(today, -1)) return 'Вчера';
@@ -357,5 +372,5 @@ export function dayHeading(key: string, tz: string): string {
 	const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 	const nowYear = Number(today.slice(0, 4));
 	const name = WEEKDAYS[wd];
-	return `${name[0].toUpperCase()}${name.slice(1)}, ${d} ${MONTHS_GEN[m - 1]}${y !== nowYear ? ` ${y}` : ''}`;
+	return `${name[0].toUpperCase()}${name.slice(1)}, ${d}\u00a0${MONTHS_GEN[m - 1]}${withYear && y !== nowYear ? ` ${y}` : ''}`;
 }

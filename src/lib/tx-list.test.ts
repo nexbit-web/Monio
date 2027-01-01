@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
 	activeFilterCount,
+	ariaSort,
 	dayTotalParts,
 	emptyListText,
+	filterButtonLabel,
+	isFlatSort,
+	nextSort,
+	parseSort,
 	recordedVia,
+	sortBySum,
 	submitLabel,
 	totalsByDay
 } from './tx-list.ts';
@@ -80,5 +86,71 @@ describe('подписи окна', () => {
 	it('кнопка новой операции', () => {
 		expect(submitLabel('EXPENSE', '12,40 €')).toBe('Записать расход 12,40 €');
 		expect(submitLabel('DEPOSIT', null)).toBe('Записать внесение');
+	});
+});
+
+describe('порядок таблицы операций', () => {
+	it('из адреса — только известные значения, иначе «сначала новые»', () => {
+		expect(parseSort('old')).toBe('old');
+		expect(parseSort('big')).toBe('big');
+		expect(parseSort(null)).toBe('new');
+		expect(parseSort('amount desc; drop')).toBe('new');
+	});
+
+	it('«Время» переключает новые и старые, с «Даты» возвращает дни', () => {
+		expect(nextSort('new', 'time')).toBe('old');
+		expect(nextSort('old', 'time')).toBe('new');
+		expect(nextSort('big', 'time')).toBe('new');
+		expect(nextSort('plus', 'time')).toBe('new');
+	});
+
+	it('«Сумма»: сначала крупные расходы, ещё раз — доходы', () => {
+		expect(nextSort('new', 'sum')).toBe('big');
+		expect(nextSort('big', 'sum')).toBe('plus');
+		expect(nextSort('plus', 'sum')).toBe('big');
+	});
+
+	it('по сумме дней нет; aria-sort у активной колонки', () => {
+		expect(isFlatSort('big')).toBe(true);
+		expect(isFlatSort('old')).toBe(false);
+		expect(ariaSort('new', 'time')).toBe('descending');
+		expect(ariaSort('old', 'time')).toBe('ascending');
+		expect(ariaSort('big', 'time')).toBe('none');
+		expect(ariaSort('big', 'sum')).toBe('ascending');
+		expect(ariaSort('plus', 'sum')).toBe('descending');
+		expect(ariaSort('new', 'sum')).toBe('none');
+	});
+
+	it('по сумме: расход — минус; равные — новые выше', () => {
+		const rows = [
+			{ id: 'coffee', type: 'EXPENSE' as const, amount: 376, occurredAt: at('2026-12-30T10:00Z') },
+			{ id: 'salary', type: 'INCOME' as const, amount: 20000, occurredAt: at('2026-12-30T02:00Z') },
+			{ id: 'food', type: 'EXPENSE' as const, amount: 787, occurredAt: at('2026-12-31T12:00Z') },
+			{ id: 'cash', type: 'DEPOSIT' as const, amount: 2053, occurredAt: at('2026-12-23T02:00Z') },
+			{ id: 'food2', type: 'EXPENSE' as const, amount: 787, occurredAt: at('2026-12-24T12:00Z') }
+		];
+		expect(sortBySum(rows, 'big').map((r) => r.id)).toEqual([
+			'food',
+			'food2',
+			'coffee',
+			'cash',
+			'salary'
+		]);
+		expect(sortBySum(rows, 'plus').map((r) => r.id)).toEqual([
+			'salary',
+			'cash',
+			'coffee',
+			'food',
+			'food2'
+		]);
+		expect(rows[0].id).toBe('coffee'); // исходный массив не трогаем
+	});
+});
+
+describe('кнопка фильтра', () => {
+	it('ничего — «Фильтр», одно условие — само значение, два — «Фильтр: 2»', () => {
+		expect(filterButtonLabel([])).toBe('Фильтр');
+		expect(filterButtonLabel(['Продукты'])).toBe('Продукты');
+		expect(filterButtonLabel(['Продукты', 'Карта'])).toBe('Фильтр: 2');
 	});
 });

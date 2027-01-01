@@ -20,6 +20,10 @@
 	 * которая переезжает к нажатому. Дорожка 32 px, пункт 26 px, 14 px текст,
 	 * выбранный — 600. На телефоне — 44 и 38, чтобы попадать пальцем. Не
 	 * влезает — листается вбок.
+	 *
+	 * `raised` — белая капсула с тенью-обводкой, выбранный пункт серый
+	 * (страница «Операции»): пункт 26 px, 13/500; на узкой странице — 38 px,
+	 * пункты делят ширину поровну.
 	 */
 	import { tick } from 'svelte';
 
@@ -30,7 +34,8 @@
 		onselect,
 		small = false,
 		stretch = false,
-		compact = false
+		compact = false,
+		raised = false
 	}: {
 		items: Segment[];
 		value: string;
@@ -46,6 +51,8 @@
 		 * короткие подписи, когда странице меньше 860 px, во всю ширину — меньше 640
 		 */
 		compact?: boolean;
+		/** белая капсула с тенью, выбранный пункт серый */
+		raised?: boolean;
 	} = $props();
 
 	let els = $state<HTMLElement[]>([]);
@@ -81,31 +88,40 @@
 
 	const item = $derived(
 		`relative z-10 inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-			compact
-				? 'h-[22px] px-2.5 text-[13px] leading-5 after:absolute after:inset-x-0 after:-inset-y-[11px] max-sm:h-[30px] max-sm:after:-inset-y-1.5 @max-[640px]/page:flex-1'
-				: small
-					? 'min-h-[22px] px-2.5 text-[13px] leading-5 max-sm:min-h-[30px]'
-					: 'min-h-[26px] px-3 text-[14px] leading-5 max-sm:min-h-[38px] max-sm:px-3.5'
+			raised
+				? 'min-h-[26px] px-3 text-[13px] leading-5 @max-[640px]/page:min-h-[38px] @max-[640px]/page:flex-1 @max-[640px]/page:px-1.5'
+				: compact
+					? 'h-[22px] px-2.5 text-[13px] leading-5 after:absolute after:inset-x-0 after:-inset-y-[11px] max-sm:h-[30px] max-sm:after:-inset-y-1.5 @max-[640px]/page:flex-1'
+					: small
+						? 'min-h-[22px] px-2.5 text-[13px] leading-5 max-sm:min-h-[30px]'
+						: 'min-h-[26px] px-3 text-[14px] leading-5 max-sm:min-h-[38px] max-sm:px-3.5'
 		} ${stretch ? 'flex-1' : ''}`
 	);
 </script>
 
 <div
-	class="scrollbar-none max-w-full overflow-x-auto rounded-full {stretch ? 'w-full' : ''} {compact
+	class="max-w-full rounded-full {raised
+		? '@max-[640px]/page:w-full'
+		: 'scrollbar-none overflow-x-auto'} {stretch ? 'w-full' : ''} {compact
 		? '@max-[640px]/page:w-full'
 		: ''}"
 >
+	<!-- у белой капсулы листается сама дорожка: иначе обрезалась бы её тень -->
 	<div
 		role="tablist"
 		aria-label={label}
-		class="relative flex gap-0.5 rounded-full bg-fill p-[3px] {stretch
-			? 'w-full'
-			: 'w-max'} {compact ? 'h-7 max-sm:h-9 @max-[640px]/page:w-full' : ''}"
+		class="relative flex gap-0.5 rounded-full p-[3px] {raised
+			? 'scrollbar-none max-w-full overflow-x-auto bg-pill shadow-pill @max-[640px]/page:w-full'
+			: 'bg-fill'} {stretch ? 'w-full' : raised ? '' : 'w-max'} {compact
+			? 'h-7 max-sm:h-9 @max-[640px]/page:w-full'
+			: ''}"
 	>
 		{#if thumb}
 			<span
 				aria-hidden="true"
-				class="absolute inset-y-[3px] left-0 rounded-full bg-thumb shadow-[0_1px_3px_rgba(0,0,0,0.1)] {glide
+				class="absolute inset-y-[3px] left-0 rounded-full {raised
+					? 'bg-pill-on'
+					: 'bg-thumb shadow-[0_1px_3px_rgba(0,0,0,0.1)]'} {glide
 					? 'transition-[transform,width] duration-250 ease-out motion-reduce:transition-none'
 					: ''}"
 				style:width="{thumb.width}px"
@@ -114,7 +130,7 @@
 		{/if}
 		{#each items as seg, i (seg.value)}
 			{@const active = i === index}
-			{@const cls = `${item} ${active ? 'font-semibold' : 'font-medium'} ${active && !thumb ? 'bg-thumb' : ''}`}
+			{@const cls = `${item} ${active && !raised ? 'font-semibold' : 'font-medium'} ${active && !thumb ? (raised ? 'bg-pill-on' : 'bg-thumb') : ''}`}
 			{#if seg.href}
 				<a
 					bind:this={els[i]}

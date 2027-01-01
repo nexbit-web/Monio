@@ -5,26 +5,38 @@ import { LANGS, SECTIONS, UI, isLang } from './docs';
 import { load } from './+page.server';
 import { load as loadContent } from './+page';
 
+/** Текст справки грузится по языку — первый раз vitest его компилирует, на
+ *  медленной машине дольше стандартных 5 секунд. */
+const COLD = 30_000;
+
 const page = async (lang: (typeof LANGS)[number]) => {
 	const data = await loadContent({ data: { lang } } as never);
 	return render(Page, { props: { data } as never }).body;
 };
 
 describe('справка «Как пользоваться»', () => {
-	it.each(LANGS)('%s: все разделы по одному разу, с заголовками из оглавления', async (lang) => {
-		const body = await page(lang);
-		for (const id of SECTIONS) {
-			expect(body.split(`<section id="${id}"`).length - 1, id).toBe(1);
-			expect(body, id).toContain(UI[lang].sections[id]);
-		}
-		expect(body.split('<section ').length - 1).toBe(SECTIONS.length);
-	});
+	it.each(LANGS)(
+		'%s: все разделы по одному разу, с заголовками из оглавления',
+		async (lang) => {
+			const body = await page(lang);
+			for (const id of SECTIONS) {
+				expect(body.split(`<section id="${id}"`).length - 1, id).toBe(1);
+				expect(body, id).toContain(UI[lang].sections[id]);
+			}
+			expect(body.split('<section ').length - 1).toBe(SECTIONS.length);
+		},
+		COLD
+	);
 
-	it.each(LANGS)('%s: ссылки-якоря ведут на существующие разделы', async (lang) => {
-		const anchors = [...(await page(lang)).matchAll(/href="#([\w-]+)"/g)].map((m) => m[1]);
-		expect(anchors.length).toBeGreaterThan(SECTIONS.length);
-		for (const id of anchors) expect(SECTIONS as readonly string[]).toContain(id);
-	});
+	it.each(LANGS)(
+		'%s: ссылки-якоря ведут на существующие разделы',
+		async (lang) => {
+			const anchors = [...(await page(lang)).matchAll(/href="#([\w-]+)"/g)].map((m) => m[1]);
+			expect(anchors.length).toBeGreaterThan(SECTIONS.length);
+			for (const id of anchors) expect(SECTIONS as readonly string[]).toContain(id);
+		},
+		COLD
+	);
 
 	it('переключатель языка ведёт на все три языка и отмечает текущий', async () => {
 		const body = await page('uk');

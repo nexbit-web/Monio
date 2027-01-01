@@ -63,6 +63,35 @@
 		};
 	}
 
+	/**
+	 * Курсор над пилюлей — таймер на паузе. Но пилюля может исчезнуть прямо
+	 * из-под курсора: нажали «Отменить» или её сменила новая. mouseleave тогда
+	 * не приходит, и без этого пауза не снималась бы — следующая пилюля
+	 * («Отменено») висела бы, пока не наведёшь на неё и не уведёшь курсор.
+	 */
+	let hovered: HTMLElement | null = null;
+
+	function hover(node: HTMLElement) {
+		const enter = () => {
+			hovered = node;
+			toasts.pause();
+		};
+		const leave = () => {
+			if (hovered !== node) return;
+			hovered = null;
+			toasts.resume();
+		};
+		node.addEventListener('mouseenter', enter);
+		node.addEventListener('mouseleave', leave);
+		return {
+			destroy() {
+				node.removeEventListener('mouseenter', enter);
+				node.removeEventListener('mouseleave', leave);
+				leave();
+			}
+		};
+	}
+
 	/** Одна за раз: показываем самую свежую. */
 	const current = $derived(toasts.items.at(-1));
 
@@ -91,8 +120,7 @@
 				class="pointer-events-auto col-start-1 row-start-1 flex min-h-11 max-w-full min-w-0 items-center gap-2.5 rounded-[22px] bg-toast text-[13px] text-[#f5f5f7] shadow-[0_12px_40px_rgba(0,0,0,0.3)] sm:min-h-10 sm:rounded-[20px] dark:ring-1 dark:ring-white/8 {buttons
 					? 'pr-1.5'
 					: 'pr-4'} {glyph || item.tone === 'loading' ? 'pl-3.5' : 'pl-4'}"
-				onmouseenter={() => toasts.pause()}
-				onmouseleave={() => toasts.resume()}
+				use:hover
 			>
 				{#if item.tone === 'loading'}
 					<LoaderCircle size={16} strokeWidth={1.75} class="shrink-0 animate-spin text-white/70" />

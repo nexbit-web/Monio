@@ -82,6 +82,67 @@ export function activeFilterCount(f: {
 	return [f.category, f.account, f.source, f.q, f.from || f.to].filter(Boolean).length;
 }
 
+/**
+ * Порядок таблицы операций (в URL — `?sort=`):
+ * new — сначала новые, по дням (так открывается страница);
+ * old — сначала старые, дни тоже в обратном порядке;
+ * big — по сумме, сначала крупные расходы; plus — по сумме, сначала доходы.
+ * По сумме дней нет: операции идут подряд.
+ */
+export type TxSort = 'new' | 'old' | 'big' | 'plus';
+const SORTS: readonly TxSort[] = ['new', 'old', 'big', 'plus'];
+
+export function parseSort(value: string | null): TxSort {
+	return SORTS.includes(value as TxSort) ? (value as TxSort) : 'new';
+}
+
+/** По сумме — список подряд, без дней. */
+export const isFlatSort = (sort: TxSort) => sort === 'big' || sort === 'plus';
+
+/**
+ * Нажали на заголовок колонки. «Время»: новые ⇄ старые; на «Дате» (по сумме)
+ * — обратно к дням, новые сверху. «Сумма»: крупные расходы ⇄ доходы.
+ */
+export function nextSort(sort: TxSort, column: 'time' | 'sum'): TxSort {
+	if (column === 'time') return sort === 'new' ? 'old' : 'new';
+	return sort === 'big' ? 'plus' : 'big';
+}
+
+/** aria-sort для заголовка колонки. */
+export function ariaSort(
+	sort: TxSort,
+	column: 'time' | 'sum'
+): 'ascending' | 'descending' | 'none' {
+	if (column === 'time')
+		return sort === 'new' ? 'descending' : sort === 'old' ? 'ascending' : 'none';
+	return sort === 'big' ? 'ascending' : sort === 'plus' ? 'descending' : 'none';
+}
+
+/** Сумма со знаком для сортировки: расход — минус, остальное — плюс. */
+export const signedAmount = (r: { type: TxKind; amount: number }) =>
+	r.type === 'EXPENSE' ? -r.amount : r.amount;
+
+/** По сумме: big — от крупного расхода к крупному доходу, plus — наоборот; равные — новые выше. */
+export function sortBySum<T extends { type: TxKind; amount: number; occurredAt: Date }>(
+	rows: readonly T[],
+	sort: 'big' | 'plus'
+): T[] {
+	const dir = sort === 'big' ? 1 : -1;
+	return [...rows].sort(
+		(a, b) =>
+			dir * (signedAmount(a) - signedAmount(b)) || b.occurredAt.getTime() - a.occurredAt.getTime()
+	);
+}
+
+/**
+ * Надпись на кнопке фильтра: ничего — «Фильтр», одно условие — само
+ * значение («Продукты»), два и больше — «Фильтр: 2».
+ */
+export function filterButtonLabel(values: readonly string[]): string {
+	if (!values.length) return 'Фильтр';
+	return values.length === 1 ? values[0] : `Фильтр: ${values.length}`;
+}
+
 export const SOURCE_LABEL: Record<TxSourceKind, string> = {
 	WEB: 'Сайт',
 	TELEGRAM: 'Telegram',

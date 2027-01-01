@@ -53,19 +53,19 @@ model User {
   initializedAt DateTime?
 
   /// Бот сам присылает отчёт за неделю — в воскресенье вечером
-  weeklyReport      Boolean @default(true)
+  weeklyReport      Boolean   @default(true)
   /// …и итоги месяца — 1-го числа
-  monthlyReport     Boolean @default(true)
+  monthlyReport     Boolean   @default(true)
   /// За какую неделю (понедельник, «2026-11-16») уже отправлен отчёт — чтобы не прислать дважды
   lastWeeklyReport  String?
   /// За какой месяц («2026-10») уже отправлены итоги
   lastMonthlyReport String?
   /// Цель наставника до первой своей цели: сколько долларов откладывать в
   /// месяц. Свои цели (сумма, валюта, с какого месяца) — в SavingsGoal
-  goalUsd           Int     @default(100)
+  goalUsd           Int       @default(100)
   /// Страна, в которой сейчас ведётся учёт (ISO 3166, «UA»): сайт и бот
   /// показывают только её записи в её валюте
-  country           String  @default("UA")
+  country           String    @default("UA")
   /// Токен команд iPhone для /api/transactions. В базе только SHA-256 —
   /// сам токен показываем один раз; новый токен отменяет прежний
   apiTokenHash      String?   @unique
@@ -127,6 +127,12 @@ model Account {
   archived       Boolean     @default(false)
   sortOrder      Int         @default(0)
   createdAt      DateTime    @default(now())
+  /// Удалён: скрыт везде (он же в архиве), подписан «Удалённый счёт» — так
+  /// его видно у переводов, что остались у других счетов. Через 30 дней
+  /// trash стирается насовсем (finance/account-delete.ts)
+  deletedAt      DateTime?
+  /// Для «Отменить»: прежнее название, был ли в архиве, операции счёта как были
+  trash          Json?
 
   user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions      Transaction[] @relation("TxAccount")
@@ -176,8 +182,9 @@ model Transaction {
   country     String   @default("UA")
   currency    String   @default("UAH")
   source      TxSource @default(WEB)
-  /// ID операции с телефона (Apple Pay): та же операция, присланная ещё раз,
-  /// второй записи не создаёт
+  /// ID операции с телефона (Apple Pay) или ключ попытки перевода из окна
+  /// «Перевод» («transfer:…»): то же самое, присланное ещё раз, второй записи
+  /// не создаёт
   externalId  String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

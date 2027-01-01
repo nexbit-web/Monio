@@ -49,7 +49,9 @@ export async function saveTransaction(
 	const occurredAt = fromLocalInput(f.occurredAt, tz);
 	if (!occurredAt) return { ok: false, message: 'Укажи дату и время' };
 
-	const account = await db.account.findFirst({ where: { id: f.accountId, userId } });
+	const account = await db.account.findFirst({
+		where: { id: f.accountId, userId, deletedAt: null }
+	});
 	if (!account) return { ok: false, message: 'Счёт не найден' };
 
 	let toAccountId: string | null = null;
@@ -57,7 +59,7 @@ export async function saveTransaction(
 
 	if (f.type === 'TRANSFER') {
 		const to = f.toAccountId
-			? await db.account.findFirst({ where: { id: f.toAccountId, userId } })
+			? await db.account.findFirst({ where: { id: f.toAccountId, userId, deletedAt: null } })
 			: null;
 		if (!to) return { ok: false, message: 'Выбери счёт, на который переводишь' };
 		if (to.id === account.id) return { ok: false, message: 'Счета перевода должны отличаться' };
@@ -156,7 +158,10 @@ export async function restoreTransaction(
 	const s = parsed.data;
 
 	const own = (accountId: string) =>
-		db.account.findFirst({ where: { id: accountId, userId }, select: { id: true } });
+		db.account.findFirst({
+			where: { id: accountId, userId, deletedAt: null },
+			select: { id: true }
+		});
 	const [account, to, category] = await Promise.all([
 		own(s.accountId),
 		s.toAccountId ? own(s.toAccountId) : null,

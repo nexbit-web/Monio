@@ -7,6 +7,7 @@ import { db } from '$lib/server/db';
 import { sendDueReports } from '$lib/server/bot/reports';
 import { autoRetry } from '$lib/server/bot/retry';
 import { prismaStore } from '$lib/server/bot/store';
+import { purgeDeletedAccounts } from '$lib/server/finance/account-delete';
 import type { RequestHandler } from './$types';
 
 /**
@@ -16,6 +17,8 @@ import type { RequestHandler } from './$types';
  *
  * Vercel присылает заголовок «Authorization: Bearer <CRON_SECRET>». Без
  * CRON_SECRET адрес выключен — иначе любой мог бы засыпать чат отчётами.
+ * Заодно раз в день стирает насовсем счета, удалённые больше 30 дней назад.
+ *
  * Проверить вручную: curl -H "Authorization: Bearer $CRON_SECRET" https://<домен>/api/cron/reports
  */
 
@@ -38,5 +41,7 @@ export const GET: RequestHandler = async ({ request }) => {
 	api.config.use(autoRetry());
 	const run = await sendDueReports(prismaStore(db), api);
 	console.log('[reports]', JSON.stringify(run));
+	// отчёты важнее: уборка не должна их ронять
+	await purgeDeletedAccounts(db).catch((e) => console.error('[purge] удалённые счета:', e));
 	return json(run, { headers: { 'cache-control': 'no-store' } });
 };

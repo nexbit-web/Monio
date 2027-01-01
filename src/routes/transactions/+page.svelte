@@ -1,25 +1,23 @@
 <script lang="ts">
 	/**
-	 * Операции по макету: месяц — в хедере;
-	 * серые вкладки, в том же ряду «Фильтр» и меню «⋯» (весь период, CSV),
-	 * под ними — сколько операций; дни карточками. Пустая вкладка, пустой фильтр и загрузка —
-	 * свои спокойные состояния.
+	 * Операции по макету «Таблица операций»: месяц — в хедере белой
+	 * капсулой; ниже вкладки и в том же ряду «Фильтр» и «···»; таблица по
+	 * дням; под ней — «9 операций» или «Найдено 5».
+	 *
+	 * Загрузка — серые заглушки на местах дней и строк, вкладки и фильтр на
+	 * месте. Пусто по фильтру, на вкладке и в месяце — своя надпись.
+	 * Окно операции — общее (tx-dialog): удаление с «Отменить» — там.
 	 */
-	import type { Snippet } from 'svelte';
 	import { navigating, page } from '$app/state';
-	import { DropdownMenu } from 'bits-ui';
-	import TxTable, { type Row } from '$lib/components/tx-table.svelte';
+	import OpsTable, { type Row } from './ops-table.svelte';
+	import OpsTools from './ops-tools.svelte';
 	import PageTitle from '$lib/components/ds/page-title.svelte';
 	import MonthNav from '$lib/components/ds/month-nav.svelte';
 	import Segmented from '$lib/components/ds/segmented.svelte';
 	import { useTxDialog } from '$lib/tx-dialog.svelte';
-	import { currentMonthKey, dayKeyOf } from '$lib/date';
+	import { currentMonthKey } from '$lib/date';
 	import { plural } from '$lib/accounts-view';
-	import { activeFilterCount, emptyListText } from '$lib/tx-list';
-	import { bone, field, iconButton, linkButton, menuContent, menuItem } from '$lib/ui';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Ellipsis from '@lucide/svelte/icons/ellipsis';
-	import ListFilter from '@lucide/svelte/icons/list-filter';
+	import { activeFilterCount, emptyListText, nextSort } from '$lib/tx-list';
 
 	let { data } = $props();
 	const dialog = useTxDialog();
@@ -31,7 +29,7 @@
 	const allTime = $derived(f.month === 'all');
 	const filterCount = $derived(activeFilterCount(f));
 
-	/** Ссылка на эту же страницу с изменёнными параметрами; страница сбрасывается на первую. */
+	/** Эта же страница с изменёнными параметрами; порция — снова первая. */
 	function withParams(patch: Record<string, string | null>) {
 		const p = new URLSearchParams(page.url.searchParams);
 		p.delete('page');
@@ -42,6 +40,12 @@
 		const qs = p.toString();
 		return qs ? `/transactions?${qs}` : '/transactions';
 	}
+
+	/** «Сначала новые» — как без параметра. */
+	const sortHref = (column: 'time' | 'sum') => {
+		const next = nextSort(data.sort, column);
+		return withParams({ sort: next === 'new' ? null : next });
+	};
 
 	const TABS = [
 		{ type: '', label: 'Все' },
@@ -62,28 +66,6 @@
 	const tab = $derived.by(() => {
 		const to = navigating.to?.url;
 		return (to?.pathname === '/transactions' ? to.searchParams.get('type') : f.type) ?? '';
-	});
-
-	let showFilters = $state(false);
-	// фильтр включён — панель сразу открыта
-	$effect.pre(() => {
-		if (filterCount > 0) showFilters = true;
-	});
-
-	const submitOnChange = (e: Event) => (e.currentTarget as HTMLSelectElement).form?.requestSubmit();
-
-	const groups = $derived.by(() => {
-		const out: { key: string; items: Row[] }[] = [];
-		for (const r of data.rows) {
-			const key = dayKeyOf(r.occurredAt, data.tz);
-			let g = out.at(-1);
-			if (!g || g.key !== key) {
-				g = { key, items: [] };
-				out.push(g);
-			}
-			g.items.push(r);
-		}
-		return out;
 	});
 
 	/** Список грузится дольше 0,2 с — вместо старых строк спокойные заглушки. */
@@ -116,34 +98,22 @@
 	const countText = $derived(
 		filterCount ? `Найдено ${data.count}` : plural(data.count, ['операция', 'операции', 'операций'])
 	);
+
+	/** Заглушки: ширина названия дня и строк — как у настоящих, чтобы не прыгало. */
+	const BONES = [
+		{ day: 72, rows: [118] },
+		{ day: 56, rows: [92, 130] },
+		{ day: 150, rows: [104, 88, 120] }
+	];
 </script>
 
 <svelte:head><title>Операции · FinTrack</title></svelte:head>
-
-{#snippet filterSelect(label: string, name: string, options: Snippet)}
-	<label class="flex min-w-0 flex-[1_1_200px] flex-col gap-1.5 text-[12px] text-muted-foreground">
-		{label}
-		<span class="relative">
-			<select
-				{name}
-				class="{field} cursor-pointer appearance-none truncate pr-9"
-				onchange={submitOnChange}
-			>
-				{@render options()}
-			</select>
-			<ChevronDown
-				size={16}
-				strokeWidth={2}
-				class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-foreground"
-			/>
-		</span>
-	</label>
-{/snippet}
 
 <!-- месяц — в хедере; «Добавить» — в меню слева («Новая операция») -->
 <PageTitle title="Операции">
 	{#snippet center()}
 		<MonthNav
+			raised
 			month={shownMonth}
 			current={nowMonth}
 			muted={allTime}
@@ -152,169 +122,226 @@
 	{/snippet}
 </PageTitle>
 
-<div class="flex flex-col gap-4 pt-5 sm:gap-8 @max-[640px]/page:pt-4">
-	<div class="flex flex-col gap-4">
-		<div class="flex flex-col gap-2.5">
-			<!-- вкладки; в том же ряду «Фильтр» и «⋯»; под ними — сколько операций -->
-			<div class="flex flex-wrap items-center justify-between gap-3">
-				<div class="min-w-0 max-sm:-mr-4 max-sm:w-[calc(100%+16px)]">
-					<Segmented items={tabs} value={tab} label="Вид операций" />
+<div class="ops">
+	<div class="bar">
+		<Segmented raised items={tabs} value={tab} label="Вид операций" />
+		<OpsTools
+			filters={f}
+			accounts={data.allAccounts}
+			categories={data.allCategories}
+			{allTime}
+			href={withParams}
+			csvHref="/transactions/export?{data.query}"
+		/>
+	</div>
+
+	{#if loading}
+		<div class="wait" role="status" aria-label="Загружаем операции">
+			{#each BONES as b, i (i)}
+				<div class="wait-day">
+					<span class="bone" style:width="{b.day}px"></span>
+					<span class="bone" style:width="96px"></span>
 				</div>
-				<div class="flex items-center gap-1">
-					<button
-						type="button"
-						class="inline-flex h-11 items-center gap-2 rounded-full bg-fill px-4 text-[14px] leading-5 font-medium whitespace-nowrap transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-8 sm:px-3.5"
-						aria-expanded={showFilters}
-						onclick={() => (showFilters = !showFilters)}
-					>
-						<ListFilter size={16} strokeWidth={1.75} class="max-sm:hidden" />
-						{filterCount ? `Фильтр: ${filterCount}` : 'Фильтр'}
-					</button>
-					<DropdownMenu.Root>
-						<DropdownMenu.Trigger class="{iconButton} data-[state=open]:bg-fill" aria-label="Ещё">
-							<Ellipsis size={16} strokeWidth={2} />
-						</DropdownMenu.Trigger>
-						<DropdownMenu.Portal>
-							<DropdownMenu.Content align="end" sideOffset={6} class={menuContent}>
-								<DropdownMenu.Item class={menuItem}>
-									{#snippet child({ props })}
-										<a
-											{...props}
-											href={withParams({ m: allTime ? null : 'all', from: null, to: null })}
-											data-sveltekit-noscroll
-										>
-											{allTime ? 'Показать по месяцам' : 'Показать весь период'}
-										</a>
-									{/snippet}
-								</DropdownMenu.Item>
-								<DropdownMenu.Item class={menuItem}>
-									{#snippet child({ props })}
-										<a
-											{...props}
-											href="/transactions/export?{data.query}"
-											data-sveltekit-reload
-											download
-										>
-											Скачать CSV
-										</a>
-									{/snippet}
-								</DropdownMenu.Item>
-							</DropdownMenu.Content>
-						</DropdownMenu.Portal>
-					</DropdownMenu.Root>
-				</div>
-			</div>
-
-			{#if data.count}
-				<p
-					role="status"
-					class="px-1 text-[13px] whitespace-nowrap text-muted-foreground tabular-nums"
-				>
-					{countText}
-				</p>
-			{/if}
-		</div>
-
-		{#if showFilters}
-			<!-- обычная GET-форма: работает и без JS; выбрал — список обновился -->
-			<form
-				method="GET"
-				class="flex flex-wrap items-end gap-3"
-				data-sveltekit-keepfocus
-				data-sveltekit-noscroll
-			>
-				{#if f.month}<input type="hidden" name="m" value={f.month} />{/if}
-				{#if f.from}<input type="hidden" name="from" value={f.from} />{/if}
-				{#if f.to}<input type="hidden" name="to" value={f.to} />{/if}
-				{#if f.type}<input type="hidden" name="type" value={f.type} />{/if}
-				{#if f.q}<input type="hidden" name="q" value={f.q} />{/if}
-
-				{#snippet accountOptions()}
-					<option value="" selected={!f.account}>Все счета</option>
-					{#each data.allAccounts as a (a.id)}
-						<option value={a.id} selected={f.account === a.id}>
-							{a.name}{a.archived ? ' (архив)' : ''}
-						</option>
-					{/each}
-				{/snippet}
-				{@render filterSelect('Счёт', 'acc', accountOptions)}
-
-				{#snippet categoryOptions()}
-					<option value="" selected={!f.category}>Все категории</option>
-					<option value="none" selected={f.category === 'none'}>Без категории</option>
-					<optgroup label="Расходы">
-						{#each data.allCategories.filter((c) => c.kind === 'EXPENSE') as c (c.id)}
-							<option value={c.id} selected={f.category === c.id}>
-								{c.name}{c.archived ? ' (архив)' : ''}
-							</option>
-						{/each}
-					</optgroup>
-					<optgroup label="Доходы">
-						{#each data.allCategories.filter((c) => c.kind === 'INCOME') as c (c.id)}
-							<option value={c.id} selected={f.category === c.id}>
-								{c.name}{c.archived ? ' (архив)' : ''}
-							</option>
-						{/each}
-					</optgroup>
-				{/snippet}
-				{@render filterSelect('Категория', 'cat', categoryOptions)}
-
-				{#snippet sourceOptions()}
-					<option value="" selected={!f.source}>Все источники</option>
-					<option value="TELEGRAM" selected={f.source === 'TELEGRAM'}>Telegram</option>
-					<option value="APPLE_PAY" selected={f.source === 'APPLE_PAY'}>Apple Pay</option>
-					<option value="WEB" selected={f.source === 'WEB'}>Сайт</option>
-				{/snippet}
-				{@render filterSelect('Источник', 'src', sourceOptions)}
-
-				{#if filterCount}
-					<a
-						href={withParams({ acc: null, cat: null, src: null, q: null, from: null, to: null })}
-						class="{linkButton} h-11 px-3 sm:h-9"
-						data-sveltekit-noscroll
-					>
-						Сбросить
-					</a>
-				{/if}
-			</form>
-		{/if}
-
-		{#if loading}
-			<!-- Список загружается: заголовки дней и карточки — серыми плашками -->
-			<div class="flex flex-col gap-4" aria-busy="true" aria-label="Список загружается">
-				{#each [36, 73, 182] as h (h)}
-					<div class="flex flex-col gap-1.5">
-						<div class="{bone} h-[18px] w-36 rounded-full"></div>
-						<div class="{bone} rounded-[12px]" style:height="{h}px"></div>
+				{#each b.rows as w, j (j)}
+					<div class="wait-row">
+						<span class="bone"></span>
+						<span class="bone" style:width="{w}px"></span>
+						<span class="bone"></span>
 					</div>
 				{/each}
-			</div>
-		{:else if data.rows.length === 0}
-			<p class="rounded-[12px] bg-block px-4 py-7 text-center text-[14px] text-muted-foreground">
-				{filterCount
-					? 'По этому фильтру ничего нет'
-					: emptyListText(f.type, f.month, Number(nowMonth.slice(0, 4)))}
-			</p>
-		{:else}
-			<TxTable
-				{groups}
-				days={data.days}
-				tz={data.tz}
-				onlyTransfers={f.type === 'TRANSFER'}
-				onedit={edit}
-			/>
-
-			{#if data.pages > 1}
-				<nav aria-label="Страницы" class="flex items-center justify-center gap-4 text-[13px]">
-					{#if data.page > 1}
-						<a href="/transactions?{data.query}&page={data.page - 1}" class={linkButton}>Назад</a>
-					{/if}
-					<span class="text-muted-foreground tabular-nums">Стр. {data.page} из {data.pages}</span>
-					{#if data.page < data.pages}
-						<a href="/transactions?{data.query}&page={data.page + 1}" class={linkButton}>Дальше</a>
-					{/if}
-				</nav>
+			{/each}
+		</div>
+	{:else if data.rows.length === 0}
+		<div class="none" role="status">
+			{#if filterCount}
+				<strong>По этому фильтру ничего нет</strong>
+				<a
+					href={withParams({ acc: null, cat: null, src: null, q: null, from: null, to: null })}
+					data-sveltekit-noscroll
+					data-sveltekit-replacestate
+				>
+					Сбросить фильтр
+				</a>
+			{:else}
+				<strong>{emptyListText(f.type, f.month, Number(nowMonth.slice(0, 4)))}</strong>
 			{/if}
+		</div>
+	{:else}
+		<OpsTable
+			rows={data.rows}
+			days={data.days}
+			tz={data.tz}
+			sort={data.sort}
+			withYear={allTime}
+			onlyTransfers={f.type === 'TRANSFER'}
+			{sortHref}
+			onedit={edit}
+		/>
+
+		<p class="status" role="status">{countText}</p>
+
+		{#if data.pages > 1}
+			<nav class="pages" aria-label="Порции списка">
+				{#if data.page > 1}
+					<a href="/transactions?{data.query}&sort={data.sort}&page={data.page - 1}">Назад</a>
+				{/if}
+				<span>{data.page} из {data.pages}</span>
+				{#if data.page < data.pages}
+					<a href="/transactions?{data.query}&sort={data.sort}&page={data.page + 1}">Дальше</a>
+				{/if}
+			</nav>
 		{/if}
-	</div>
+	{/if}
 </div>
+
+<style>
+	/* Размеры — из operations.css дизайнера. */
+	.ops {
+		padding-top: 20px;
+	}
+	.bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		margin-bottom: 16px;
+	}
+
+	.status {
+		margin: 0;
+		padding-top: 16px;
+		font-size: 12px;
+		line-height: 16px;
+		text-align: center;
+		color: var(--muted-foreground);
+		font-variant-numeric: tabular-nums;
+	}
+	.pages {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		gap: 16px;
+		padding-top: 12px;
+		font-size: 13px;
+		color: var(--muted-foreground);
+		font-variant-numeric: tabular-nums;
+	}
+	.pages a {
+		color: var(--link);
+		font-weight: 500;
+	}
+
+	/* ---------- пусто ---------- */
+	.none {
+		padding: 72px 16px 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 4px;
+		text-align: center;
+		color: var(--muted-foreground);
+	}
+	.none strong {
+		font-size: 15px;
+		line-height: 20px;
+		font-weight: 600;
+		color: var(--foreground);
+	}
+	.none a {
+		margin-top: 12px;
+		height: 32px;
+		padding: 0 14px;
+		border-radius: 16px;
+		display: inline-flex;
+		align-items: center;
+		background: var(--pill);
+		box-shadow: var(--pill-ring);
+		color: var(--foreground);
+		font-size: 13px;
+		font-weight: 500;
+		text-decoration: none;
+	}
+	.none a:focus-visible,
+	.pages a:focus-visible {
+		outline: 2px solid var(--link);
+		outline-offset: 2px;
+	}
+
+	/* ---------- загрузка ---------- */
+	.wait {
+		padding-top: 29px;
+	}
+	.bone {
+		display: block;
+		height: 12px;
+		border-radius: 6px;
+		background: var(--skeleton);
+		animation: bone 1.4s ease-in-out infinite alternate;
+	}
+	@keyframes bone {
+		to {
+			opacity: 0.55;
+		}
+	}
+	.wait-day {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		height: 20px;
+		padding: 16px 0 8px;
+	}
+	.wait-row + .wait-day {
+		padding-top: 32px;
+	}
+	.wait-day .bone:first-child {
+		height: 14px;
+	}
+	.wait-row {
+		height: 36px;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+	.wait-row .bone:first-child {
+		width: 20px;
+		height: 20px;
+	}
+	.wait-row .bone:last-child {
+		margin-left: auto;
+		width: 64px;
+	}
+
+	@media (hover: hover) {
+		.none a:hover {
+			background: var(--pill-on);
+		}
+	}
+
+	/* ---------- телефон ---------- */
+	@container page (max-width: 640px) {
+		.ops {
+			padding-top: 16px;
+		}
+		.none a {
+			height: 44px;
+			border-radius: 22px;
+			padding: 0 18px;
+		}
+		.wait {
+			padding-top: 0;
+		}
+		.wait-day:first-child {
+			padding-top: 0;
+		}
+		.wait-row {
+			height: 52px;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.bone {
+			animation: none;
+		}
+	}
+</style>

@@ -132,11 +132,14 @@
 			/>
 		</div>
 
-		<!-- страница и Помощник рядом: открытый чат сдвигает страницу -->
+		<!-- страница и Помощник рядом: открытый чат сдвигает страницу.
+		     Место под полосу прокрутки занято всегда: вкладка с коротким
+		     списком (без полосы) не шире вкладки с длинным — не прыгает. -->
 		<div class="flex min-w-0 flex-1 overflow-hidden">
 			<main
 				bind:this={main}
-				class="@container/page min-h-0 min-w-0 flex-1 bg-background {held === null
+				class="@container/page min-h-0 min-w-0 flex-1 scrollbar-gutter-stable bg-background {held ===
+				null
 					? 'overflow-auto'
 					: 'overflow-x-hidden overflow-y-auto'} {help ? 'p-4 md:p-6' : ''}"
 			>

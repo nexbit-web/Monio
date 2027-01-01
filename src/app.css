@@ -29,6 +29,12 @@
 	/* Выбранная вкладка в сером переключателе */
 	--thumb: #ffffff;
 	--surface: #ffffff;
+	/* Белая капсула с тенью-обводкой (страница «Операции»: месяц, вкладки,
+	   фильтр) и выбранный пункт в ней */
+	--pill: #ffffff;
+	--pill-on: #ebebef;
+	--pill-ring:
+		0 0 0 0.5px rgb(0 0 0 / 0.11), 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 14px rgb(0 0 0 / 0.06);
 	--primary: #0071e3;
 	--primary-hover: #0062c4;
 	--primary-foreground: #ffffff;
@@ -121,6 +127,9 @@
 	--fill-hover: #3a3a3a;
 	--thumb: #4b4b4b;
 	--surface: #4b4b4b;
+	--pill: #242424;
+	--pill-on: #3a3a3a;
+	--pill-ring: 0 0 0 0.5px rgb(255 255 255 / 0.14), 0 4px 14px rgb(0 0 0 / 0.45);
 	--primary: #0071e3;
 	--primary-hover: #0062c4;
 	--primary-foreground: #ffffff;
@@ -236,6 +245,9 @@
 	--color-fill: var(--fill);
 	--color-fill-hover: var(--fill-hover);
 	--color-thumb: var(--thumb);
+	--color-pill: var(--pill);
+	--color-pill-on: var(--pill-on);
+	--shadow-pill: var(--pill-ring);
 	--color-soft: var(--soft);
 	--color-quiet: var(--quiet);
 	--color-line-strong: var(--line-strong);

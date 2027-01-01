@@ -8,7 +8,7 @@
 	 * вопроса «Вы уверены?». Сервер не ответил — окно остаётся открытым,
 	 * введённое на месте, в тосте «Повторить».
 	 */
-	import { untrack, type Snippet } from 'svelte';
+	import { untrack } from 'svelte';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { enhance, markBusy } from '$lib/busy';
@@ -21,7 +21,7 @@
 	import { amountError as amountProblem, parseAmount } from '$lib/money';
 	import { recordedVia, submitLabel } from '$lib/tx-list';
 	import { bigAmount, bigAmountRow, dialogButton, fieldGroup, fieldRow } from '$lib/ui';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import FieldSelect, { type FieldOption } from '$lib/components/ds/field-select.svelte';
 	import X from '@lucide/svelte/icons/x';
 
 	type Ref = { id: string; name: string; icon: string };
@@ -108,6 +108,27 @@
 	);
 
 	const firstOther = (id: string) => accounts.find((a) => a.id !== id)?.id ?? '';
+
+	/** Счёт операции в архиве: сохраняем его, пока не выбрали другой. */
+	const archivedAccount = (id: string): FieldOption[] =>
+		id && !accounts.some((a) => a.id === id) ? [{ value: id, label: 'Счёт в архиве' }] : [];
+	const accountOptions = $derived([
+		...archivedAccount(dialog.accountId),
+		...accounts.map((a) => ({ value: a.id, label: a.name }))
+	]);
+	/** «Куда» — любой счёт, кроме «Откуда». */
+	const toAccountOptions = $derived([
+		...archivedAccount(dialog.toAccountId),
+		...accounts.map((a) => ({ value: a.id, label: a.name, disabled: a.id === dialog.accountId }))
+	]);
+	const categoryOptions = $derived<FieldOption[]>([
+		// категория операции в архиве: сохраняем её, пока не выбрали другую
+		...(dialog.categoryId && !visibleCategories.some((c) => c.id === dialog.categoryId)
+			? [{ value: dialog.categoryId, label: 'Категория в архиве' }]
+			: []),
+		...visibleCategories.map((c) => ({ value: c.id, label: c.name })),
+		{ value: '', label: 'Без категории' }
+	]);
 
 	/** Новая операция сразу с категорией — первой в списке, как в макете. */
 	function pickDefaults() {
@@ -250,25 +271,10 @@
 		}
 	}
 
-	const select =
-		'min-h-11 max-w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-5 text-right text-[16px] font-medium sm:min-h-8 sm:text-[14px] text-foreground outline-none [field-sizing:content] [text-align-last:right] focus-visible:underline';
 	const input =
 		'min-h-11 min-w-0 bg-transparent text-right text-[16px] font-medium sm:min-h-8 sm:text-[14px] text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground focus-visible:underline';
 	const big = $derived(bigAmount(dialog.amount.length));
 </script>
-
-{#snippet picker(name: string, get: () => string, set: (v: string) => void, options: Snippet)}
-	<span class="relative flex min-w-0 items-center">
-		<select {name} bind:value={get, set} class={select}>
-			{@render options()}
-		</select>
-		<ChevronDown
-			size={16}
-			strokeWidth={2}
-			class="pointer-events-none absolute right-0 text-foreground"
-		/>
-	</span>
-{/snippet}
 
 <Dialog.Root bind:open={dialog.open}>
 	<Dialog.Content
@@ -356,79 +362,33 @@
 			<!-- Поля списком: подпись слева, значение справа -->
 			<div class={fieldGroup}>
 				{#if transfer}
-					<label class="{fieldRow} pr-2">
-						Откуда
-						{#snippet fromOptions()}
-							{#if !accounts.some((a) => a.id === dialog.accountId)}
-								<option value={dialog.accountId}>Счёт в архиве</option>
-							{/if}
-							{#each accounts as a (a.id)}
-								<option value={a.id}>{a.name}</option>
-							{/each}
-						{/snippet}
-						{@render picker(
-							'accountId',
-							() => dialog.accountId,
-							(v) => (dialog.accountId = v),
-							fromOptions
-						)}
-					</label>
-					<label class="{fieldRow} pr-2">
-						Куда
-						{#snippet toOptions()}
-							{#if dialog.toAccountId && !accounts.some((a) => a.id === dialog.toAccountId)}
-								<option value={dialog.toAccountId}>Счёт в архиве</option>
-							{/if}
-							{#each accounts as a (a.id)}
-								<option value={a.id} disabled={a.id === dialog.accountId}>{a.name}</option>
-							{/each}
-						{/snippet}
-						{@render picker(
-							'toAccountId',
-							() => dialog.toAccountId,
-							(v) => (dialog.toAccountId = v),
-							toOptions
-						)}
-					</label>
+					<FieldSelect
+						label="Откуда"
+						name="accountId"
+						bind:value={dialog.accountId}
+						options={accountOptions}
+					/>
+					<FieldSelect
+						label="Куда"
+						name="toAccountId"
+						bind:value={dialog.toAccountId}
+						options={toAccountOptions}
+					/>
 				{:else}
 					{#if dialog.type !== 'DEPOSIT'}
-						<label class="{fieldRow} pr-2">
-							Категория
-							{#snippet categoryOptions()}
-								{#if dialog.categoryId && !visibleCategories.some((c) => c.id === dialog.categoryId)}
-									<!-- категория операции в архиве: сохраняем её, пока не выбрали другую -->
-									<option value={dialog.categoryId}>Категория в архиве</option>
-								{/if}
-								{#each visibleCategories as c (c.id)}
-									<option value={c.id}>{c.name}</option>
-								{/each}
-								<option value="">Без категории</option>
-							{/snippet}
-							{@render picker(
-								'categoryId',
-								() => dialog.categoryId,
-								(v) => (dialog.categoryId = v),
-								categoryOptions
-							)}
-						</label>
+						<FieldSelect
+							label="Категория"
+							name="categoryId"
+							bind:value={dialog.categoryId}
+							options={categoryOptions}
+						/>
 					{/if}
-					<label class="{fieldRow} pr-2">
-						Счёт
-						{#snippet accountOptions()}
-							{#if !accounts.some((a) => a.id === dialog.accountId)}
-								<option value={dialog.accountId}>Счёт в архиве</option>
-							{/if}
-							{#each accounts as a (a.id)}
-								<option value={a.id}>{a.name}</option>
-							{/each}
-						{/snippet}
-						{@render picker(
-							'accountId',
-							() => dialog.accountId,
-							(v) => (dialog.accountId = v),
-							accountOptions
-						)}
-					</label>
+					<FieldSelect
+						label="Счёт"
+						name="accountId"
+						bind:value={dialog.accountId}
+						options={accountOptions}
+					/>
 				{/if}
 
 				<label class="{fieldRow} pr-3">

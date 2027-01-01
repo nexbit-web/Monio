@@ -10,7 +10,7 @@ const TYPE_LABEL = {
 	TRANSFER: 'Перевод',
 	DEPOSIT: 'Внесение'
 } as const;
-const SOURCE_LABEL = { WEB: 'CRM', TELEGRAM: 'Telegram', APPLE_PAY: 'Apple Pay' } as const;
+const SOURCE_LABEL = { WEB: 'Сайт', TELEGRAM: 'Telegram', APPLE_PAY: 'Apple Pay' } as const;
 
 /** Экранирование для CSV + защита от формул: Excel выполнит ячейку, начинающуюся с = + - @. */
 function cell(v: string): string {

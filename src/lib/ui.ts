@@ -48,9 +48,11 @@ export const field =
 /**
  * Крупная сумма в окнах: 40 px, 600, −0,04em. Длинное число мельчает, чтобы
  * влезало целиком. Строка поля — постоянной высоты, окно не прыгает.
+ * Высота строки 1,2: при 1,1 цифрам Inter не хватало 2 px по высоте, и
+ * колёсико мыши прокручивало их внутри поля.
  */
 export const bigAmount = (length: number) =>
-	`leading-[1.1] font-semibold tracking-[-0.04em] tabular-nums ${
+	`leading-[1.2] font-semibold tracking-[-0.04em] tabular-nums ${
 		length <= 7 ? 'text-[40px]' : length <= 10 ? 'text-[32px]' : 'text-[26px]'
 	}`;
 export const bigAmountRow = 'flex h-11 items-center justify-center gap-2';

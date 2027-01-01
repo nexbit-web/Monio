@@ -1,199 +1,139 @@
+import { error } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import {
 	activeDayKeys,
+	categoryCells,
 	depositsTotal,
 	inLedger,
-	totalsByCategory,
-	totalsByCategoryMonth,
 	totalsByCountry,
 	totalsByDayKey,
-	totalsByMonth
+	type Ledger
 } from '$lib/server/finance/stats';
 import { convertWith, usdTable } from '$lib/server/rates';
 import { ledgerOf } from '$lib/countries';
-import {
-	currentMonthKey,
-	dayKeyOf,
-	dayRange,
-	monthRange,
-	monthsBetween,
-	shiftMonth
-} from '$lib/date';
-import { daysBetween, parseRange, PERIODS } from '$lib/analytics';
-import type { CategoryKind } from '$lib/server/prisma/enums';
+import { dayKeyOf, dayRange, shiftMonth } from '$lib/date';
+import { checkRange, earliestDay, PERIODS, shapeReport } from '$lib/analytics';
 import type { PageServerLoad } from './$types';
 
-type Cat = { id: string; name: string; icon: string };
-
 /**
- * Аналитика: за последние 3 / 6 / 12 месяцев (?n=) или за свои даты
- * (?from=2026-12-23&to=2026-12-31). Всё — о стране, где сейчас ведётся
- * учёт; другие страны — в блоке «По странам».
+ * Аналитика по макету «FinTrack - Аналитика»: за последние 3 / 6 / 12
+ * месяцев (?n=) или за свои даты (?from=2026-12-08&to=2026-12-17).
+ *
+ * Всё считает база, браузер получает готовые итоги — списка операций здесь
+ * нет. Итог, график и категории — о стране, где сейчас ведётся учёт, в её
+ * валюте; другие страны — только в «По странам». Владелец — из сессии.
+ * Переводы между своими счетами и внесения не считаются, операции архивных
+ * счетов — считаются. Границы дня и месяца — по часовому поясу из настроек.
  */
-export const load: PageServerLoad = async ({ locals, url }) => {
+export const load: PageServerLoad = async ({ locals, url, setHeaders }) => {
+	// личные цифры: ни общему кешу, ни браузерному
+	setHeaders({ 'cache-control': 'private, no-store' });
+
 	const user = locals.user!;
 	const tz = user.timezone;
 	const ledger = ledgerOf(user.country);
 	const today = dayKeyOf(new Date(), tz);
-	const dates = parseRange(url.searchParams.get('from'), url.searchParams.get('to'), today);
+	const nowMonth = today.slice(0, 7);
+	const earliest = earliestDay(today);
 
-	// точки в календаре — дни с операциями за последние 13 месяцев
-	const since = monthRange(shiftMonth(currentMonthKey(tz), -12), tz).start;
-	const [categories, active, anyTx] = await Promise.all([
+	const picked = checkRange(url.searchParams.get('from'), url.searchParams.get('to'), today);
+	if (picked && 'error' in picked) error(400, picked.error);
+
+	const requested = Number(url.searchParams.get('n'));
+	const n = picked ? null : (PERIODS.find((p) => p === requested) ?? 6);
+	const from = picked?.from ?? `${shiftMonth(nowMonth, -((n ?? 6) - 1))}-01`;
+	const to = picked?.to ?? today;
+	const range = { start: dayRange(from, tz).start, end: dayRange(to, tz).end };
+
+	const [categories, activeDays, anyTx, byDay, cells, deposits, byCountry] = await Promise.all([
 		db.category.findMany({
 			where: { userId: user.id },
 			select: { id: true, name: true, icon: true }
 		}),
-		activeDayKeys(db, user.id, tz, since, ledger),
+		// точки в календаре — дни с операциями за те же 12 месяцев, что листает календарь
+		activeDayKeys(db, user.id, tz, dayRange(earliest, tz).start, ledger),
 		db.transaction.findFirst({
 			where: { userId: user.id, ...inLedger(ledger) },
 			select: { id: true }
-		})
-	]);
-	const catById = new Map<string, Cat>(categories.map((c) => [c.id, c]));
-	const common = { today, activeDays: active, hasAny: !!anyTx, periods: PERIODS };
-
-	if (dates) {
-		const range = { start: dayRange(dates.from, tz).start, end: dayRange(dates.to, tz).end };
-		const [byDay, expenseByCat, incomeByCat, deposits, byCountry] = await Promise.all([
-			totalsByDayKey(db, user.id, tz, range, ledger),
-			totalsByCategory(db, user.id, range, 'EXPENSE', ledger),
-			totalsByCategory(db, user.id, range, 'INCOME', ledger),
-			depositsTotal(db, user.id, range, ledger),
-			totalsByCountry(db, user.id, range)
-		]);
-		const days = daysBetween(dates.from, dates.to).map((key) => ({
-			key,
-			income: byDay.get(key)?.income ?? 0,
-			expense: byDay.get(key)?.expense ?? 0
-		}));
-		const income = days.reduce((s, d) => s + d.income, 0);
-		const expense = days.reduce((s, d) => s + d.expense, 0);
-		const list = (m: Map<string | null, number>, kind: CategoryKind) =>
-			[...m]
-				.filter(([, total]) => total > 0)
-				.map(([id, total]) => category(id, catById, kind, [total]))
-				.sort((a, b) => b.total - a.total);
-
-		return {
-			...common,
-			mode: 'days' as const,
-			n: null,
-			from: dates.from,
-			to: dates.to,
-			months: [] as string[],
-			series: [] as { month: string; income: number; expense: number }[],
-			days,
-			income,
-			expense,
-			deposits,
-			avg: { months: 0, income: 0, expense: 0, dayExpense: Math.round(expense / days.length) },
-			expenseCats: list(expenseByCat, 'EXPENSE'),
-			incomeCats: list(incomeByCat, 'INCOME'),
-			countries: await compareCountries(byCountry, ledger.currency)
-		};
-	}
-
-	const requested = Number(url.searchParams.get('n'));
-	const n = PERIODS.find((p) => p === requested) ?? 6;
-	const last = currentMonthKey(tz);
-	const first = shiftMonth(last, -(n - 1));
-	const months = monthsBetween(first, last);
-	const range = { start: monthRange(first, tz).start, end: monthRange(last, tz).end };
-
-	const [byMonth, expenseCells, incomeCells, deposits, byCountry] = await Promise.all([
-		totalsByMonth(db, user.id, tz, range, ledger),
-		totalsByCategoryMonth(db, user.id, tz, range, 'EXPENSE', ledger),
-		totalsByCategoryMonth(db, user.id, tz, range, 'INCOME', ledger),
+		}),
+		totalsByDayKey(db, user.id, tz, range, ledger),
+		categoryCells(db, user.id, tz, range, ledger),
 		depositsTotal(db, user.id, range, ledger),
 		totalsByCountry(db, user.id, range)
 	]);
 
-	const series = months.map((m) => ({
-		month: m,
-		income: byMonth.get(m)?.income ?? 0,
-		expense: byMonth.get(m)?.expense ?? 0
-	}));
+	const shape = shapeReport({ from, to, custom: !!picked, nowMonth, days: byDay });
+	const catById = new Map(categories.map((c) => [c.id, c]));
+	const column = new Map(shape.months.map((m, i) => [m.key, i]));
 
-	// Средние — по полным месяцам, в которых вообще вёлся учёт: текущий ещё не
-	// закончился, а пустые месяцы до начала учёта занизили бы цифру.
-	const counted = series.filter((s, i) => i < n - 1 && s.income + s.expense > 0);
-	const avg = (pick: (s: (typeof series)[number]) => number) =>
-		counted.length
-			? Math.round(counted.reduce((sum, s) => sum + pick(s), 0) / counted.length / 100) * 100
-			: 0;
-
-	const pivot = (cells: typeof expenseCells, kind: CategoryKind) => {
-		const rows = new Map<string | null, number[]>();
+	/** Строки «По категориям»: сумма, число операций и — по месяцам — суммы месяцев. */
+	const rows = (kind: 'INCOME' | 'EXPENSE') => {
+		const out = new Map<string | null, { total: number; count: number; values: number[] }>();
 		for (const cell of cells) {
-			const values = rows.get(cell.categoryId) ?? months.map(() => 0);
-			const i = months.indexOf(cell.month);
-			if (i >= 0) values[i] += cell.total;
-			rows.set(cell.categoryId, values);
+			if (cell.type !== kind) continue;
+			const row = out.get(cell.categoryId) ?? {
+				total: 0,
+				count: 0,
+				values: shape.months.map(() => 0)
+			};
+			row.total += cell.total;
+			row.count += cell.count;
+			const i = column.get(cell.month);
+			if (i !== undefined) row.values[i] += cell.total;
+			out.set(cell.categoryId, row);
 		}
-		return [...rows]
-			.map(([id, values]) => category(id, catById, kind, values))
-			.filter((r) => r.total > 0)
+		return [...out]
+			.filter(([, row]) => row.total > 0)
+			.map(([id, row]) => {
+				const c = id ? catById.get(id) : null;
+				return { id, name: c?.name ?? 'Без категории', icon: c?.icon ?? null, ...row };
+			})
 			.sort((a, b) => b.total - a.total);
 	};
 
 	return {
-		...common,
-		mode: 'months' as const,
+		today,
+		earliest,
+		activeDays,
+		hasAny: !!anyTx,
 		n,
-		from: null,
-		to: null,
-		months,
-		series,
-		days: [] as { key: string; income: number; expense: number }[],
-		income: series.reduce((s, m) => s + m.income, 0),
-		expense: series.reduce((s, m) => s + m.expense, 0),
+		/** свои даты — null, если выбран период 3 / 6 / 12 месяцев */
+		picked: picked ?? null,
+		from,
+		to,
+		...shape,
 		deposits,
-		avg: {
-			months: counted.length,
-			income: avg((s) => s.income),
-			expense: avg((s) => s.expense),
-			dayExpense: 0
-		},
-		expenseCats: pivot(expenseCells, 'EXPENSE'),
-		incomeCats: pivot(incomeCells, 'INCOME'),
-		countries: await compareCountries(byCountry, ledger.currency)
+		expenseCats: rows('EXPENSE'),
+		incomeCats: rows('INCOME'),
+		countries: await compareCountries(byCountry, ledger)
 	};
 };
 
-/** Строка таблицы «По категориям»: значения по месяцам (или одно — за даты). */
-function category(
-	id: string | null,
-	catById: Map<string, Cat>,
-	kind: CategoryKind,
-	values: number[]
-) {
-	const c = id ? catById.get(id) : null;
-	return {
-		id,
-		name: c?.name ?? 'Без категории',
-		icon: c?.icon ?? null,
-		kind,
-		values,
-		total: values.reduce((s, v) => s + v, 0)
-	};
-}
-
 /**
- * Страны за период: каждая — в своей валюте, и для сравнения — в валюте
- * текущей страны по сегодняшнему курсу. Одна страна — сравнивать не с чем,
- * курс не запрашиваем.
+ * «По странам»: каждая страна в своей валюте и — для «≈» — в валюте страны
+ * учёта по сегодняшнему курсу, один курс на весь ответ. Курса нет — суммы
+ * в валюте учёта null: страны видны без «≈» и без «Вместе». Страна учёта —
+ * последней, остальные — от больших расходов к меньшим.
  */
-async function compareCountries(rows: Awaited<ReturnType<typeof totalsByCountry>>, to: string) {
-	const foreign = rows.some((r) => r.currency !== to);
-	const table = foreign ? await usdTable('latest') : null;
+async function compareCountries(rows: Awaited<ReturnType<typeof totalsByCountry>>, ledger: Ledger) {
+	const foreign = rows.some((r) => r.currency !== ledger.currency);
+	const table = foreign ? await usdTable('latest').catch(() => null) : null;
+	const here = (r: { country: string; currency: string }) =>
+		r.country === ledger.country && r.currency === ledger.currency;
 	return rows
 		.map((r) => ({
-			...r,
+			country: r.country,
+			currency: r.currency,
+			income: r.income,
+			expense: r.expense,
+			here: here(r),
 			inCurrent: {
-				income: convertWith(table, r.income, r.currency, to),
-				expense: convertWith(table, r.expense, r.currency, to)
+				income: convertWith(table, r.income, r.currency, ledger.currency),
+				expense: convertWith(table, r.expense, r.currency, ledger.currency)
 			}
 		}))
-		.sort((a, b) => (b.inCurrent.expense ?? 0) - (a.inCurrent.expense ?? 0));
+		.sort(
+			(a, b) =>
+				Number(a.here) - Number(b.here) || (b.inCurrent.expense ?? 0) - (a.inCurrent.expense ?? 0)
+		);
 }

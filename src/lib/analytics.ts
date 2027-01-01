@@ -3,7 +3,15 @@
  * 12 месяцев» и свои даты «23–31 декабря», сетка календаря, быстрые кнопки.
  * Чистые функции — без базы и браузера, чтобы проверять тестами.
  */
-import { addDaysToKey, isDayKey, monthGen, monthShort } from './date.ts';
+import {
+	addDaysToKey,
+	daysInMonth,
+	isDayKey,
+	monthGen,
+	monthShort,
+	monthsBetween,
+	shiftMonth
+} from './date.ts';
 
 export const PERIODS = [3, 6, 12] as const;
 export type Period = (typeof PERIODS)[number];
@@ -87,20 +95,152 @@ export function daysBetween(from: string, to: string): string[] {
 }
 
 /**
- * Даты из адреса: обе — дни, не позже сегодня, не длиннее года. Перепутаны
- * местами — меняем. Что-то не так — null, и страница показывает месяцы.
+ * Самый ранний день, который можно выбрать: первое число месяца 11 месяцев
+ * назад — последние 12 месяцев вместе с текущим, как листает календарь.
  */
-export function parseRange(
+export function earliestDay(today: string): string {
+	return `${shiftMonth(monthOf(today), -11)}-01`;
+}
+
+/** Настоящий день: «2026-02-30» разбирается, но такого дня нет. */
+const realDay = (s: string | null): s is string => isDayKey(s) && addDaysToKey(s, 0) === s;
+
+export type PickedRange = { from: string; to: string };
+
+/**
+ * Свои даты из адреса (?from=…&to=…). Нет их — null, и страница показывает
+ * месяцы. Есть — проверяем всерьёз: дни настоящие, начало не позже конца,
+ * конец не позже сегодня, начало — в последних 12 месяцах. Что-то не так —
+ * понятная ошибка вместо пустой страницы.
+ */
+export function checkRange(
 	from: string | null,
 	to: string | null,
 	today: string
-): { from: string; to: string } | null {
-	if (!isDayKey(from) || !isDayKey(to)) return null;
-	let [a, b] = from <= to ? [from, to] : [to, from];
-	if (a > today) return null;
-	if (b > today) b = today;
-	if (daysBetween(a, b).length > MAX_RANGE_DAYS) a = addDaysToKey(b, -(MAX_RANGE_DAYS - 1));
-	return { from: a, to: b };
+): PickedRange | { error: string } | null {
+	if (!from && !to) return null;
+	const again = ' Выбери даты в календаре.';
+	if (!realDay(from) || !realDay(to)) return { error: `Таких дат нет.${again}` };
+	if (from > to) return { error: `Начало периода позже конца.${again}` };
+	if (to > today) return { error: `Этот день ещё не наступил.${again}` };
+	if (from < earliestDay(today)) {
+		return { error: `Аналитика считает последние 12 месяцев.${again}` };
+	}
+	return { from, to };
+}
+
+/**
+ * Шкала графика: круглый шаг (1, 2, 2,5 или 5 с нулями), не больше пяти
+ * шагов, всегда от нуля. top и всё на выходе — в центах.
+ */
+export function niceScale(top: number): { roof: number; ticks: number[] } {
+	const peak = Math.max(top, 100) / 100;
+	const power = 10 ** Math.floor(Math.log10(peak));
+	const step =
+		[0.2, 0.25, 0.5, 1, 2, 2.5, 5].map((k) => k * power).find((k) => Math.ceil(peak / k) <= 5) ??
+		10 * power;
+	const count = Math.ceil(peak / step);
+	return {
+		roof: Math.round(count * step * 100),
+		ticks: Array.from({ length: count + 1 }, (_, i) => Math.round(i * step * 100))
+	};
+}
+
+/** Доля строкой: «57 %», совсем немного — «<1 %», а не «0 %». */
+export function shareLabel(part: number, whole: number): string {
+	const x = whole > 0 ? part / whole : 0;
+	return `${x > 0 && x < 0.005 ? '<1' : Math.round(x * 100)}\u00a0%`;
+}
+
+/**
+ * «Больше обычного»: сумма месяца выше средней по категории на 15 %.
+ * Сравниваем, только если у категории хотя бы три месяца с суммами.
+ */
+export function isHigh(values: readonly number[], v: number): boolean {
+	const seen = values.filter(Boolean);
+	if (seen.length < 3) return false;
+	return v > (seen.reduce((s, x) => s + x, 0) / seen.length) * 1.15;
+}
+
+/** Столбик графика: месяц или день. from–to — что откроется в «Операциях». */
+export type Bar = { key: string; from: string; to: string; income: number; expense: number };
+
+export type ReportShape = {
+	/** дней в периоде */
+	length: number;
+	/** график по дням, категории — долями */
+	daily: boolean;
+	/** «3 / 6 / 12 месяцев», но операции только в этом месяце — показаны его дни */
+	solo: string | null;
+	bars: Bar[];
+	/** колонки таблицы категорий; по дням — пусто */
+	months: Bar[];
+	income: number;
+	expense: number;
+	/** средние расходы за закончившийся месяц с операциями; таких нет — null */
+	perMonth: number | null;
+	/** за свои даты: расходы, делённые на все дни периода; за один день — null */
+	perDay: number | null;
+};
+
+/**
+ * Что показать за период from–to по суммам дней (в центах): месяцы или дни,
+ * итоги и средние. Даты до 31 дня — дни; 3/6/12 месяцев, но операции только
+ * в одном — дни этого месяца, а не один столбик среди пустых.
+ */
+export function shapeReport(o: {
+	from: string;
+	to: string;
+	/** свои даты, а не 3/6/12 месяцев */
+	custom: boolean;
+	/** текущий месяц: он не закончился и в среднее не входит */
+	nowMonth: string;
+	days: ReadonlyMap<string, { income: number; expense: number }>;
+}): ReportShape {
+	const dayBars: Bar[] = daysBetween(o.from, o.to).map((key) => ({
+		key,
+		from: key,
+		to: key,
+		income: o.days.get(key)?.income ?? 0,
+		expense: o.days.get(key)?.expense ?? 0
+	}));
+	const months: Bar[] = monthsBetween(monthOf(o.from), monthOf(o.to)).map((key) => {
+		const first = `${key}-01`;
+		const last = `${key}-${String(daysInMonth(key)).padStart(2, '0')}`;
+		const from = first < o.from ? o.from : first;
+		const to = last > o.to ? o.to : last;
+		const inside = dayBars.filter((d) => d.key >= from && d.key <= to);
+		return {
+			key,
+			from,
+			to,
+			income: inside.reduce((s, d) => s + d.income, 0),
+			expense: inside.reduce((s, d) => s + d.expense, 0)
+		};
+	});
+	const used = months.filter((m) => m.income || m.expense);
+	const solo = !o.custom && used.length === 1 ? used[0] : null;
+	const daily = (o.custom && dayBars.length <= 31) || !!solo;
+	const income = dayBars.reduce((s, d) => s + d.income, 0);
+	const expense = dayBars.reduce((s, d) => s + d.expense, 0);
+	const closed = o.custom ? [] : used.filter((m) => m.key !== o.nowMonth);
+	return {
+		length: dayBars.length,
+		daily,
+		solo: solo?.key ?? null,
+		bars: !daily
+			? months
+			: solo
+				? dayBars.filter((d) => d.key >= solo.from && d.key <= solo.to)
+				: dayBars,
+		months: daily ? [] : months,
+		income,
+		expense,
+		perMonth: closed.length
+			? Math.round(closed.reduce((s, m) => s + m.expense, 0) / closed.length)
+			: null,
+		perDay: o.custom && dayBars.length > 1 ? Math.round(expense / dayBars.length) : null
+	};
 }
 
 /** Месяц для календаря: недели с понедельника, пустые клетки — null. */
@@ -123,7 +263,7 @@ export function quickRanges(today: string): { label: string; from: string; to: s
 		{ label: 'Сегодня', from: today, to: today },
 		{ label: 'Вчера', from: yesterday, to: yesterday },
 		{ label: '7 дней', from: addDaysToKey(today, -6), to: today },
-		{ label: 'Этот месяц', from: `${monthOf(today)}-01`, to: today }
+		{ label: 'Месяц', from: `${monthOf(today)}-01`, to: today }
 	];
 }
 
